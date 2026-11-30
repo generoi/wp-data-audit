@@ -2,11 +2,14 @@ package web
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
+
+	audit "github.com/generoi/wp-data-audit"
 )
 
 const (
@@ -39,6 +42,40 @@ func TestEarlyTrackers(t *testing.T) {
 		if got := earlyTrackers([]byte(tc.page)); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+// The browser loads only a landing page that is this site's, and its
+// failure is kept, not fatal.
+func TestProbeBrowses(t *testing.T) {
+	client := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		status := http.StatusOK
+		if r.URL.Host == "down.fi" {
+			status = http.StatusServiceUnavailable
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader("<html></html>")), Header: http.Header{}, Request: r}, nil
+	})}
+	var asked []string
+	browse := func(_ context.Context, u string) ([]audit.Cookie, error) {
+		asked = append(asked, u)
+		if strings.Contains(u, "broken.fi") {
+			return nil, errors.New("no chrome")
+		}
+		return []audit.Cookie{{Name: "_ga", Domain: "site.fi"}}, nil
+	}
+	for home, want := range map[string]audit.PublicSite{
+		"https://site.fi":   {Cookies: []audit.Cookie{{Name: "_ga", Domain: "site.fi"}}},
+		"https://broken.fi": {BrowserErr: "no chrome"},
+		"https://down.fi":   {},
+	} {
+		w := Probe(context.Background(), client, Target{Home: home, Options: map[string]string{"home": home}}, Options{Public: true, Browse: browse})
+		if len(w.Sites) != 1 || !slices.Equal(w.Sites[0].Cookies, want.Cookies) || w.Sites[0].BrowserErr != want.BrowserErr {
+			t.Errorf("%s: %+v, want %+v", home, w.Sites, want)
+		}
+	}
+	slices.Sort(asked)
+	if !slices.Equal(asked, []string{"https://broken.fi/", "https://site.fi/"}) {
+		t.Errorf("browsed %v", asked)
 	}
 }
 

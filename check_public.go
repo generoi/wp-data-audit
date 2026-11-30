@@ -1,9 +1,14 @@
 package audit
 
 import (
+	"regexp"
 	"strings"
 	"time"
 )
+
+// trackerCookie are the names analytics and advertising tags give their
+// cookies: never strictly necessary, so necessary_cookies can't list them.
+var trackerCookie = regexp.MustCompile(`^(?:_ga|_gid|_gat|_gcl|_fbp|_fbc|_hj|_clck|_clsk|_uet|_pk_|_ttp|li_|IDE$|test_cookie$)`)
 
 // public: what each site's public URL gives away.
 func (c *checker) public() {
@@ -40,6 +45,21 @@ func (c *checker) public() {
 		for _, t := range s.Trackers {
 			c.flag(Flag{ID: "consent-missing:" + idPart(host) + ":" + t, Severity: Review, Kind: KindPublic,
 				Message: "a tracker starts on the home page before any consent tool or consent default", Untrusted: host + ": " + t})
+		}
+		if s.BrowserErr != "" {
+			c.problem("%s: cookies before consent not checked: %s", s.Home, s.BrowserErr)
+		}
+		// Every cookie a first-time visitor gets is flagged, unless the repo
+		// lists it as strictly necessary.
+		for _, k := range s.Cookies {
+			msg := "a cookie is set on the home page before consent (strictly necessary? list it in data-audit.json's necessary_cookies)"
+			if trackerCookie.MatchString(k.Name) {
+				msg = "a tracker's cookie is set on the home page before consent"
+			} else if c.in.Repo.necessaryCookie(k.Name) {
+				continue
+			}
+			c.flag(Flag{ID: "cookie:" + idPart(host) + ":" + idPart(k.Domain+"/"+k.Name), Severity: Review, Kind: KindPublic,
+				Message: msg, Untrusted: host + ": " + k.Name + " on " + k.Domain})
 		}
 	}
 }

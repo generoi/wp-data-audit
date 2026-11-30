@@ -88,6 +88,11 @@ It flags:
   folder listed, missing security headers (HSTS, framing, nosniff), a TLS
   certificate expiring within two weeks. Documentation and test domains
   (`example.com`, `.test`, …) are never asked
+- cookies before consent: the home page is loaded in a headless Chrome with an
+  empty profile, nothing clicked, and every cookie the browser holds 5 s
+  later (any domain's) is flagged unless the repo's `necessary_cookies` lists
+  it. Tracker cookies (`_ga`, `_fbp`, `_hj`, …) are flagged even when listed.
+  Needs Chrome where the audit runs; without it the check is a problem note
 - personal data kept with no end: Gravity Forms forms with entries over two
   years old and no retention period, and shops with orders over two years old
   that never anonymise completed orders. Only counts and dates are collected
@@ -155,12 +160,15 @@ outside core registration (an SSO paywall), a folder or file under uploads
 that's public on purpose (a product viewer), or a plugin installed but never
 activated on purpose (another plugin loads it as a library), or an account
 that logs in from a country outside `allowed_countries` on purpose (a
-freelancer abroad). `public_roles` keys are a site's host, or its blog id on a
+freelancer abroad), or a strictly necessary cookie the home page sets before
+consent (a language choice). `public_roles` keys are a site's host, or its blog id on a
 multisite; `public_uploads` are paths below uploads; `inactive_plugins` are
 plugin folders; `login_countries` keys are WordPress user ids (the number in a
 `session:<id>:<country>` flag; an id, unlike an email, can't be changed from
 the site), each with the ISO codes that account may log in from, on top of
-the allowed ones. Another account from that country is still flagged:
+the allowed ones. Another account from that country is still flagged.
+`necessary_cookies` maps a cookie name, or a prefix ending in `*`, to why it's
+needed before consent:
 
 ```json
 {
@@ -168,7 +176,8 @@ the allowed ones. Another account from that country is still flagged:
   "client_domains": ["client.example"],
   "public_uploads": ["models/product-3d", "price-list.pdf"],
   "inactive_plugins": ["library-plugin"],
-  "login_countries": { "12": ["PK"] }
+  "login_countries": { "12": ["PK"] },
+  "necessary_cookies": { "pll_language": "Polylang's language choice" }
 }
 ```
 

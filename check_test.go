@@ -437,6 +437,39 @@ func TestPublic(t *testing.T) {
 	}
 }
 
+func TestPublicCookies(t *testing.T) {
+	w := &WebFacts{Base: "https://site.example", Sites: []PublicSite{
+		{Home: "https://site.example", Cookies: []Cookie{
+			{Name: "pll_language", Domain: "site.example"},
+			{Name: "wp_woocommerce_session_abc123", Domain: "site.example"},
+			{Name: "_ga", Domain: "site.example"},
+			{Name: "visitor_id", Domain: "ads.tracker.example"},
+		}},
+		{Home: "https://other.example", BrowserErr: "chrome failed to start"},
+	}}
+	repo := &Repo{NecessaryCookies: map[string]string{
+		"pll_language":             "the language choice",
+		"wp_woocommerce_session_*": "the cart",
+		"_ga":                      "listing a tracker doesn't make it necessary",
+	}}
+	r := Check(Input{Facts: Facts{At: now, Web: w}, Repo: repo, Policy: Policy{Skip: Skip{Exposed: true}}}).Report
+	var got []string
+	for _, f := range kind(r, KindPublic) {
+		got = append(got, f.ID+" "+f.Untrusted)
+	}
+	want := []string{
+		"cookie:site.example:ads.tracker.example/visitor_id site.example: visitor_id on ads.tracker.example",
+		"cookie:site.example:site.example/_ga site.example: _ga on site.example",
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("cookie flags %q, want %q", got, want)
+	}
+	if !strings.Contains(noteTexts(r), "other.example: cookies before consent not checked: chrome failed to start") {
+		t.Fatalf("notes %s", noteTexts(r))
+	}
+}
+
 func TestParseSkip(t *testing.T) {
 	s, err := ParseSkip("files,exposed", "exposed")
 	if err != nil || s.Runs(Exposed) || !s.Runs(Files) || s.Runs(Accounts) {

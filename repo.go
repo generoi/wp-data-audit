@@ -32,7 +32,8 @@ const ContentDir = "web/app"
 //	    "client_domains": ["client.example"],
 //	    "public_uploads": ["models/product-3d", "price-list.pdf"],
 //	    "inactive_plugins": ["library-plugin"],
-//	    "login_countries": {"12": ["PK"]}
+//	    "login_countries": {"12": ["PK"]},
+//	    "necessary_cookies": {"pll_language": "Polylang's language choice"}
 //	}
 //
 // public_roles keys are a site's host or, on a multisite, its blog id.
@@ -40,7 +41,9 @@ const ContentDir = "web/app"
 // inactive_plugins are plugin folders installed but never activated on
 // purpose (another plugin loads them as a library); login_countries are
 // countries beyond the allowed ones that an account, by user id, logs in
-// from on purpose. A file of its own, not
+// from on purpose; necessary_cookies are the strictly necessary cookies the
+// home page sets before consent, by name (or a prefix ending in *), each
+// with why. A file of its own, not
 // composer.json: Composer's lock hash covers `extra`.
 const SettingsFile = "data-audit.json"
 
@@ -62,6 +65,9 @@ type Repo struct {
 	// LoginCountries are ISO codes, by user id ("12"), an account logs in
 	// from on purpose beyond the policy's allowed countries.
 	LoginCountries map[string][]string
+	// NecessaryCookies are cookie names (or prefixes ending in *) the home
+	// page sets before consent on purpose, each with why.
+	NecessaryCookies map[string]string
 	// WPOrgPlugins are the wordpress.org slugs of the plugins it deploys
 	// from wordpress.org (wp-plugin/ or wpackagist-plugin/ packages).
 	WPOrgPlugins []string
@@ -220,6 +226,20 @@ func (r *Repo) loginCountry(id int, cc string) bool {
 	return r != nil && slices.Contains(r.LoginCountries[strconv.Itoa(id)], cc)
 }
 
+// necessaryCookie reports whether the repo's necessary_cookies list the
+// cookie name: exactly, or by a prefix ending in *.
+func (r *Repo) necessaryCookie(name string) bool {
+	if r == nil {
+		return false
+	}
+	for p := range r.NecessaryCookies {
+		if pre, ok := strings.CutSuffix(p, "*"); p == name || ok && pre != "" && strings.HasPrefix(name, pre) {
+			return true
+		}
+	}
+	return false
+}
+
 // Comparable reports whether the release can be compared with the local
 // install: there is one, at the deployed commit or at one that installs the
 // same files.
@@ -262,11 +282,12 @@ func ReadRepo(dir string) (*Repo, error) {
 		return nil, err
 	}
 	var settings struct {
-		PublicRoles     map[string][]string `json:"public_roles"`
-		ClientDomains   []string            `json:"client_domains"`
-		PublicUploads   []string            `json:"public_uploads"`
-		InactivePlugins []string            `json:"inactive_plugins"`
-		LoginCountries  map[string][]string `json:"login_countries"`
+		PublicRoles      map[string][]string `json:"public_roles"`
+		ClientDomains    []string            `json:"client_domains"`
+		PublicUploads    []string            `json:"public_uploads"`
+		InactivePlugins  []string            `json:"inactive_plugins"`
+		LoginCountries   map[string][]string `json:"login_countries"`
+		NecessaryCookies map[string]string   `json:"necessary_cookies"`
 	}
 	if err := readJSON(filepath.Join(dir, SettingsFile), &settings); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
@@ -276,6 +297,7 @@ func ReadRepo(dir string) (*Repo, error) {
 	exp.PublicUploads = settings.PublicUploads
 	exp.InactivePlugins = settings.InactivePlugins
 	exp.LoginCountries = settings.LoginCountries
+	exp.NecessaryCookies = settings.NecessaryCookies
 	var lock struct {
 		Packages    []lockPackage `json:"packages"`
 		PackagesDev []lockPackage `json:"packages-dev"`
