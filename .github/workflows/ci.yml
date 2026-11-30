@@ -17,6 +17,9 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go vet ./...
+      # Chrome's sandbox needs unprivileged user namespaces, which Ubuntu
+      # 24.04's AppArmor blocks; the browser test keeps the sandbox on.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: go test -race ./...
       - name: Lint the scripts
         run: |
