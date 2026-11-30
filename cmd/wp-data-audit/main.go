@@ -25,6 +25,7 @@ import (
 	"github.com/generoi/wp-data-audit/geo"
 	"github.com/generoi/wp-data-audit/runner"
 	"github.com/generoi/wp-data-audit/store"
+	"github.com/generoi/wp-data-audit/web/browser"
 )
 
 const usage = `usage:
@@ -201,7 +202,7 @@ func auditSite(args []string) error {
 	// SIGINT, SIGTERM and SIGHUP stop the remote scripts; nothing is saved.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
-	res, err := runner.Run(ctx, t, tr, runner.Options{Skip: skip})
+	res, err := runner.Run(ctx, t, tr, runner.Options{Skip: skip, Browse: browser.Visit})
 	if *verbose {
 		for _, tm := range res.Timings {
 			fmt.Fprintf(os.Stderr, "%8.1fs  %s\n", tm.Took.Seconds(), tm.Phase)

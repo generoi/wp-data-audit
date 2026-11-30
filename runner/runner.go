@@ -135,6 +135,9 @@ type Options struct {
 	Client *http.Client  // for the public URLs; web.NewClient when nil
 	Store  *store.Store  // store.Default when nil
 	Config *Config       // LoadConfig when nil
+	// Browse loads a home page in a fresh browser for the cookies it sets
+	// before consent (browser.Visit); nil leaves them unchecked.
+	Browse func(ctx context.Context, url string) ([]audit.Cookie, error)
 	// Kinsta reads who reaches the site on Kinsta (company and site users,
 	// extra SFTP accounts); nil when the caller has no Kinsta key: then
 	// they're noted as not checked.
@@ -292,7 +295,7 @@ func (r *run) gather(ctx context.Context, script string) audit.Facts {
 		close(located)
 		if r.o.Skip.Runs(audit.Public) && ctx.Err() == nil {
 			start := time.Now()
-			public = web.Probe(ctx, r.o.Client, where, web.Options{Public: true})
+			public = web.Probe(ctx, r.o.Client, where, web.Options{Public: true, Browse: r.o.Browse})
 			r.time("public URLs", start)
 		}
 	})

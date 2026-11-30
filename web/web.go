@@ -38,10 +38,12 @@ type Target struct {
 func (t Target) bedrock() bool { return t.Content == "" || t.Content == "web/app" }
 
 // Options say what to ask: Files are candidate paths (audit.Candidates),
-// Public the public-site checks.
+// Public the public-site checks. Browse, when set, loads a landing page in a
+// fresh browser and returns the cookies it then holds (browser.Visit).
 type Options struct {
 	Files  []string
 	Public bool
+	Browse func(ctx context.Context, url string) ([]audit.Cookie, error)
 }
 
 // concurrency is how many requests a probe has in flight at once, so a site
@@ -73,7 +75,7 @@ func Probe(ctx context.Context, client *http.Client, t Target, o Options) *audit
 	if client == nil {
 		client = NewClient()
 	}
-	p := &prober{ctx: ctx, client: client, t: t, base: base, blogs: BlogURLs(base, t.Options), sem: make(chan struct{}, concurrency)}
+	p := &prober{ctx: ctx, client: client, t: t, base: base, blogs: BlogURLs(base, t.Options), sem: make(chan struct{}, concurrency), browse: o.Browse}
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	set := func(f func()) { mu.Lock(); f(); mu.Unlock() }
@@ -130,6 +132,7 @@ type prober struct {
 	base   string
 	blogs  map[string]string
 	sem    chan struct{} // at most concurrency requests at once, every kind
+	browse func(ctx context.Context, url string) ([]audit.Cookie, error)
 }
 
 // url is path p's public URL: on its multisite site's own domain for its
@@ -289,6 +292,14 @@ func (p *prober) site(home, siteurl string) audit.PublicSite {
 	}
 	s.Listing, _ = p.listed(uploads)
 	s.Trackers = p.trackers(page)
+	// Only a landing page that is this site's, like the trackers.
+	if p.browse != nil && page != nil {
+		cookies, err := p.browse(p.ctx, home+"/")
+		if err != nil {
+			s.BrowserErr = errText(err)
+		}
+		s.Cookies = cookies
+	}
 	return s
 }
 
