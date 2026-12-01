@@ -13,7 +13,9 @@ const staleAfter = 2 * 365 * 24 * time.Hour
 
 // plugins: installed but active on no site (remove it from composer.json),
 // activated or deactivated since the last audit, and wordpress.org's
-// closed or long-unreleased ones.
+// closed or long-unreleased ones. On a multisite, a plugin switched on or
+// off on one of its sites is the site admins' everyday work: only counted;
+// a network activation still flags.
 func (c *checker) plugins() {
 	s := c.in.Facts.Site
 	active := map[string]bool{}
@@ -34,6 +36,7 @@ func (c *checker) plugins() {
 	if library > 0 {
 		c.info("%d inactive plugins the repo's data-audit.json declares inactive on purpose: not flagged", library)
 	}
+	perSite := 0
 	if prev := c.in.Prev; prev != nil && prev.Plugins != nil {
 		for _, blog := range slices.Sorted(maps.Keys(s.ActivePlugins)) {
 			was, ok := prev.Plugins[blog]
@@ -50,11 +53,18 @@ func (c *checker) plugins() {
 					if change.name == "deactivated" && slices.Contains(now, f) {
 						continue // pending, but active again
 					}
+					if s.Multisite && blog != "network" {
+						perSite++
+						continue
+					}
 					c.flag(Flag{ID: id, Severity: Review, Kind: KindPlugin,
 						Message: "plugin " + change.name + " since the last audit", Untrusted: f + " (site " + blog + ")"})
 				}
 			}
 		}
+	}
+	if perSite > 0 {
+		c.info("%d plugins switched on or off on single network sites since the last audit: not flagged", perSite)
 	}
 	c.wporg()
 }

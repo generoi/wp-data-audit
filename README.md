@@ -39,11 +39,15 @@ It flags:
 - login sessions of listed accounts from countries outside the allowed list,
   except allowed IPs (local DB-IP Lite lookup, no IP leaves the machine)
 - changes to `siteurl`, `home` and `admin_email`
-- PHP files under uploads; plugins, mu-plugins and drop-ins the repo doesn't
-  deploy
+- PHP files under uploads, each urgent; when the server answers 403 for a
+  `.php` under uploads that doesn't exist (it refuses to run PHP there), one
+  review flag lists them all instead. Plugins, mu-plugins and drop-ins the
+  repo doesn't deploy
 - every PHP file of the release (core, `vendor/`, plugins including premium
   ones, mu-plugins, themes, drop-ins) that differs from a composer install of
-  the deployed commit, one flag per package or theme. The deployed commit is
+  the deployed commit, one flag per package or theme. A file the checkout's
+  install has edited (a formatter run over `web/app`) is compared with
+  composer.lock's git ref or wordpress.org zip instead. The deployed commit is
   GitHub's last successful `deploy_production.yml` run, else Deployer's
   `REVISION` file; a checkout a few commits ahead still counts
   when nothing deployed changed in between. Without a local install it falls
@@ -79,7 +83,8 @@ It flags:
   (`uploads/wpallexport/exports`); risky files the URL doesn't serve are for
   review, and a media library upload with a telling name only for review.
   Media library uploads, Gravity Forms entry uploads (not its `export/` or
-  `logs/`), plugin JSON, an active plugin's own uploads folder (Complianz,
+  `logs/`), plugin JSON, code-checker configs (`phpcs.xml`, `phpunit.xml`, …),
+  an active plugin's own uploads folder (Complianz,
   WP All Export, WP All Import, Product Feed Pro; flagged once the plugin is gone) and the
   repo's `public_uploads` are only counted. On a multisite each
   site's uploads are asked for on that site's own domain

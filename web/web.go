@@ -38,13 +38,20 @@ type Target struct {
 func (t Target) bedrock() bool { return t.Content == "" || t.Content == "web/app" }
 
 // Options say what to ask: Files are candidate paths (audit.Candidates),
-// Public the public-site checks. Browse, when set, loads a landing page in a
-// fresh browser and returns the cookies it then holds (browser.Visit).
+// Public the public-site checks, UploadsPHP whether the server runs PHP in
+// uploads (asked with a file that doesn't exist, so nothing runs). Browse,
+// when set, loads a landing page in a fresh browser and returns the cookies
+// it then holds (browser.Visit).
 type Options struct {
-	Files  []string
-	Public bool
-	Browse func(ctx context.Context, url string) ([]audit.Cookie, error)
+	Files      []string
+	Public     bool
+	UploadsPHP bool
+	Browse     func(ctx context.Context, url string) ([]audit.Cookie, error)
 }
+
+// uploadsProbe is the file asked for under uploads: it never exists, so a
+// server that runs PHP there answers 404, and one that refuses it 403.
+const uploadsProbe = "wp-data-audit-probe.php"
 
 // concurrency is how many requests a probe has in flight at once, so a site
 // is asked politely; the client keeps as many connections open per host, so
@@ -107,6 +114,16 @@ func Probe(ctx context.Context, client *http.Client, t Target, o Options) *audit
 			work <- func() {
 				listed, err := p.listed(p.url(d) + "/")
 				set(func() { w.Listings[d] = audit.Listing{Listed: listed, Err: err} })
+			}
+		}
+		if o.UploadsPHP {
+			work <- func() {
+				content := t.Content
+				if content == "" {
+					content = "web/app"
+				}
+				a := p.head(p.url(content + "/uploads/" + uploadsProbe))
+				set(func() { w.UploadsPHP = &a })
 			}
 		}
 	}()

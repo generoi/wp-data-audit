@@ -59,6 +59,21 @@ func TestUploadsAndUndeployed(t *testing.T) {
 	if n := noteTexts(r); !strings.Contains(n, "Couldn't get checksums") || !strings.Contains(n, "2 plugin(s)") || !strings.Contains(n, "install from wordpress.org: wordpress-seo") {
 		t.Errorf("notes %s", n)
 	}
+	if !HasUploadsPHP(f) {
+		t.Error("HasUploadsPHP missed 2024/01/x.php")
+	}
+	// A server that refuses PHP in uploads (403 for one that doesn't exist):
+	// one review flag for every file there, none urgent.
+	r = Check(Input{Facts: Facts{At: now, Site: s, Files: f, Web: &WebFacts{UploadsPHP: &Answer{Status: 403}}}, Repo: repo}).Report
+	var php []Flag
+	for _, fl := range r.Flags {
+		if strings.HasPrefix(fl.ID, "upload-php:") {
+			php = append(php, fl)
+		}
+	}
+	if len(php) != 1 || php[0].Severity != Review || !strings.Contains(php[0].Untrusted, "2024/01/x.php") {
+		t.Errorf("refused uploads PHP flags %+v", php)
+	}
 }
 
 // Asset manifests the hasher judged by shape: pure ones aren't compared, even
@@ -180,6 +195,31 @@ func TestReleaseEditedCheckoutComparedWithLockRef(t *testing.T) {
 	}
 }
 
+// A wordpress.org mu-plugin whose checkout copy a formatter rewrote: the
+// production file as composer.lock's zip has it isn't flagged.
+func TestReleaseEditedCheckoutComparedWithWPOrgZip(t *testing.T) {
+	sum := func(s string) string { b := sha256.Sum256([]byte(s)); return hex.EncodeToString(b[:]) }
+	orig := zipFiles
+	t.Cleanup(func() { zipFiles = orig })
+	zipFiles = func(u string) (map[string]string, error) {
+		if u != "https://downloads.wordpress.org/plugin/env-bar.1.2.1.zip" {
+			return nil, os.ErrNotExist
+		}
+		return map[string]string{"plugin.php": sum("<?php // upstream")}, nil
+	}
+	repo := &Repo{Plugins: map[string]bool{}, MuPlugins: map[string]bool{"env-bar": true}, Dropins: map[string]bool{}, Revision: "abc123def",
+		Local:     map[string]string{"web/app/mu-plugins/env-bar/plugin.php": sum("<?php // reformatted")},
+		WPOrgZips: map[string]string{"web/app/mu-plugins/env-bar": "https://downloads.wordpress.org/plugin/env-bar.1.2.1.zip"}}
+	r := Check(Input{Facts: Facts{At: now, Files: files("abc123", map[string]string{"web/app/mu-plugins/env-bar/plugin.php": sum("<?php // upstream")})}, Repo: repo}).Report
+	if rel := kind(r, KindRelease); len(rel) != 0 {
+		t.Fatalf("release flags %+v", rel)
+	}
+	r = Check(Input{Facts: Facts{At: now, Files: files("abc123", map[string]string{"web/app/mu-plugins/env-bar/plugin.php": sum("<?php // tampered")})}, Repo: repo}).Report
+	if rel := kind(r, KindRelease); len(rel) != 1 {
+		t.Fatalf("tampered file not flagged: %+v", rel)
+	}
+}
+
 func TestExposed(t *testing.T) {
 	f := &FileFacts{Content: "web/app", Data: []DataFile{
 		{Path: "web/app/uploads/wpallimport/files/asiakkaat_2019.csv", Size: 10, Mtime: 1551900000},
@@ -195,6 +235,8 @@ func TestExposed(t *testing.T) {
 		{Path: "web/wp-config.php", Size: 6, Mtime: 6},
 		{Path: "web/app/plugins/woocommerce/sample-data/x.csv", Size: 7, Mtime: 7}, // no install to compare
 		{Path: "web/app/uploads/old.zip", Size: 8, Mtime: 8},
+		{Path: "web/app/uploads/phpcs.xml", Size: 9, Mtime: 9}, // a copied repo's tooling
+		{Path: "web/app/uploads/phpunit.xml.dist", Size: 9, Mtime: 9},
 	}}
 	cands, notes := Candidates(f, nil, nil)
 	var paths []string
@@ -212,7 +254,7 @@ func TestExposed(t *testing.T) {
 		}
 	}
 	n := strings.Join(notes, "\n")
-	for _, want := range []string{"1 documents in the media library", "1 Gravity Forms uploads", "oldest from 2020-09-13", "1 JSON files", "1 data files in plugins"} {
+	for _, want := range []string{"1 documents in the media library", "1 Gravity Forms uploads", "oldest from 2020-09-13", "1 JSON files", "1 data files in plugins", "2 code-checker configs"} {
 		if !strings.Contains(n, want) {
 			t.Errorf("notes lack %q:\n%s", want, n)
 		}
@@ -471,6 +513,7 @@ func TestReadRepo(t *testing.T) {
 	write("data-audit.json", `{"public_roles":{"members.example":["subscriber"]},"client_domains":["client.example"],"inactive_plugins":["library"],"client_manages_network_sites":true}`)
 	write("composer.lock", `{"packages":[
 		{"name":"wp-plugin/fixed","type":"wordpress-plugin"},
+		{"name":"wp-plugin/zipped","type":"wordpress-plugin","dist":{"type":"zip","url":"https://downloads.wordpress.org/plugin/zipped.1.0.zip"}},
 		{"name":"wp-plugin/moved","type":"wordpress-plugin"},
 		{"name":"vendor/mu","type":"wordpress-muplugin"},
 		{"name":"vendor/renamed-package","type":"wordpress-plugin","extra":{"installer-name":"renamed"}},
@@ -513,7 +556,10 @@ func TestReadRepo(t *testing.T) {
 			}
 		}
 	}
-	check("plugins", repo.Plugins, "fixed", "custom", "renamed", "woocommerce", "fork", "patched-fork", "zip", "dist", "released")
+	check("plugins", repo.Plugins, "fixed", "zipped", "custom", "renamed", "woocommerce", "fork", "patched-fork", "zip", "dist", "released")
+	if want := map[string]string{"web/app/plugins/zipped": "https://downloads.wordpress.org/plugin/zipped.1.0.zip"}; !maps.Equal(repo.WPOrgZips, want) {
+		t.Errorf("wordpress.org zips %v, want %v", repo.WPOrgZips, want)
+	}
 	if len(repo.Sources) != 2 || repo.Sources["web/app/plugins/fork"] != (Source{Repo: "acme/fork", Ref: "fc60653"}) || repo.Sources["web/app/plugins/released"] != (Source{Repo: "acme/released", Ref: "5555"}) {
 		t.Errorf("sources %v: only the unpatched plugins from GitHub", repo.Sources)
 	}
