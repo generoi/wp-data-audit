@@ -34,8 +34,12 @@ func (c *checker) content() {
 			where = append(where, fmt.Sprintf("and %d more", more))
 		}
 		msg := m.Kind + " in content"
-		if m.Encoded {
+		switch {
+		case m.Encoded:
 			msg += " (encoded)"
+		case m.Escaped:
+			// Judged as if plain: an editor's escaped embed is no obfuscation.
+			msg += " (HTML-escaped)"
 		}
 		c.flag(Flag{ID: "content:" + m.Hash, Severity: sev(m.Kind == "php-call" || m.Encoded), Kind: KindContent,
 			Message: msg, Untrusted: m.Snippet + " | at " + strings.Join(where, "; "), Pin: short(pin...)})

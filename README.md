@@ -70,7 +70,9 @@ It flags:
   suffix masked. Compiled caches, other built `build/` files and WordPress's
   own translation updates can't be compared and are only counted
 - scripts, iframes, `javascript:` and `data:` URLs, PHP calls and hidden links in
-  posts, meta, options, terms and approved comments, plain or encoded
+  posts, meta, options, terms and approved comments, plain, HTML-escaped (as
+  the classic editor stores an embed; judged as if plain) or hidden in base64
+  (always urgent)
 - files anyone can download that shouldn't be public: database dumps,
   backups, archives, logs, keys, `.git`, and documents and exports (`csv`,
   `xls*`, `pdf`, `doc*`, …) in plugin folders under uploads or outside the
@@ -82,11 +84,16 @@ It flags:
   Served files and listed folders are urgent, one flag per plugin folder
   (`uploads/wpallexport/exports`); risky files the URL doesn't serve are for
   review, and a media library upload with a telling name only for review.
-  Media library uploads, Gravity Forms entry uploads (not its `export/` or
-  `logs/`), plugin JSON, code-checker configs (`phpcs.xml`, `phpunit.xml`, …),
-  an active plugin's own uploads folder (Complianz,
-  WP All Export, WP All Import, Product Feed Pro; flagged once the plugin is gone) and the
-  repo's `public_uploads` are only counted. On a multisite each
+  Gravity Forms' debug logs are one review flag per folder, served or not
+  (logging on, or old logs left); their random file names keep a served one
+  from urgent, and a log without that token is judged like any other file.
+  Media library uploads, Gravity Forms entry uploads (not its `export/`),
+  plugin JSON, code-checker configs (`phpcs.xml`, `phpunit.xml`, …), the
+  exact files an active plugin serves on purpose (Complianz's assets and
+  consent PDFs, Product Feed Pro's and CTX Feed's feeds, Rank Math's sitemap
+  cache, WP All Export's scheduled exports; never under a name suggesting
+  people's data, and flagged once the plugin is gone; WP All Import's folder
+  never counts) and the repo's `public_uploads` are only counted. On a multisite each
   site's uploads are asked for on that site's own domain
 - what each site's public URL gives away: the REST API listing users,
   `?author=1` redirecting to a login slug, XML-RPC answering, the uploads

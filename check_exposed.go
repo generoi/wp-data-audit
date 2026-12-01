@@ -42,18 +42,31 @@ var (
 	blogRE   = regexp.MustCompile(`^sites/(\d+)/`)
 	tokensRE = regexp.MustCompile(`\p{L}+`)
 
-	// Folders under uploads a plugin writes its own files to, and the plugin
-	// folders that own them: its files there aren't flagged while it's active
-	// on that site, and are once it's gone (left behind with nothing using them).
-	// Complianz serves its consent vendor lists, CSS and proof-of-consent
-	// PDFs to visitors; WP All Export's exports are kept public for feeds, and
-	// Product Feed Pro's product feeds are fetched by Google and Meta.
-	pluginUploads = map[string][]string{
-		"complianz":            {"complianz-gdpr", "complianz-gdpr-premium"},
-		"woo-product-feed-pro": {"woo-product-feed-pro"},
-		"wpallexport":          {"wp-all-export-pro", "wp-all-export"},
-		"wpallimport":          {"wp-all-import-pro", "wp-all-import"},
+	// Files under uploads a plugin writes and serves on purpose, by exact path
+	// and type, and the plugin folders that own them: not flagged while one is
+	// active on that site, flagged once it's gone (left behind with nothing
+	// using them). Anything else in the same folder is judged as usual, and so
+	// is a name that suggests people's data. Complianz serves its consent
+	// vendor lists, CSS and proof-of-consent PDFs; product feed plugins' feeds
+	// are fetched by Google and Meta; Rank Math caches its XML sitemaps; WP All
+	// Export's scheduled exports feed other systems. WP All Import's folder
+	// isn't here: it holds whatever was uploaded to import, people's data too.
+	pluginUploads = []struct {
+		path    *regexp.Regexp
+		plugins []string
+	}{
+		{regexp.MustCompile(`^complianz/.+\.(css|js|json|pdf)$`), []string{"complianz-gdpr", "complianz-gdpr-premium"}},
+		{regexp.MustCompile(`^woo-product-feed-pro/(xml|csv|txt|tsv)/[^/]+\.(xml|csv|txt|tsv)$`), []string{"woo-product-feed-pro"}},
+		{regexp.MustCompile(`^woo-feed/[a-z0-9_-]+/(xml|csv|tsv|txt|json)/[^/]+\.(xml|csv|tsv|txt|json)$`),
+			[]string{"webappick-product-feed-for-woocommerce", "webappick-product-feed-for-woocommerce-pro"}},
+		{regexp.MustCompile(`^rank-math/rank_math_[0-9a-f]{32}\.xml$`), []string{"seo-by-rank-math", "seo-by-rank-math-pro"}},
+		{regexp.MustCompile(`^wpallexport/exports/[0-9a-f]{32}/[^/]+\.(csv|xml|json|zip|xlsx?)$`), []string{"wp-all-export-pro", "wp-all-export"}},
 	}
+
+	// Gravity Forms' debug logs: <add-on>_<random token>[_<rotation time>].txt.
+	// The token keeps them from being guessed, so a served one is for review,
+	// not urgent; one without it is judged like any other file.
+	gfLogRE = regexp.MustCompile(`^(sites/\d+/)?gravity_forms/logs/[a-z0-9_-]+_[0-9a-f]{40}(_\d{14})?\.txt$`)
 
 	// Words in a file name that suggest people's data, in English, Finnish
 	// and Swedish: a word starting with one of personalStems, or one of
@@ -222,9 +235,14 @@ func (c *checker) exposed() {
 	owned := map[string]int{}
 	linked := 0
 	folders := map[string][]Candidate{}
+	gfLogs := map[string][]Candidate{}
 	for _, cd := range cands {
 		if p := c.uploadsOwner(cd.Path, uploads); p != "" && (cd.Type == "document" || cd.Type == "archive") {
 			owned[p]++
+			continue
+		}
+		if rest, ok := strings.CutPrefix(cd.Path, uploads); ok && gfLogRE.MatchString(rest) {
+			gfLogs[path.Dir(cd.Path)] = append(gfLogs[path.Dir(cd.Path)], cd)
 			continue
 		}
 		a, asked := w.Files[cd.Path]
@@ -284,6 +302,30 @@ func (c *checker) exposed() {
 			Message:   fmt.Sprintf("%d files anyone can download in a plugin's folder under uploads (%s)", len(fs), strings.Join(what, ", ")),
 			Untrusted: g + ": " + strings.Join(list, ", ")})
 	}
+	// Gravity Forms' logs, served or not: logging switched on (or old logs
+	// left) keeps form submissions on the server. One review flag per folder.
+	for _, d := range slices.Sorted(maps.Keys(gfLogs)) {
+		fs := gfLogs[d]
+		var sig, names []string
+		served := 0
+		var size int64
+		for _, cd := range fs {
+			sig = append(sig, cd.Path, fmt.Sprint(cd.Size), fmt.Sprint(cd.Mtime))
+			names = append(names, path.Base(cd.Path))
+			size += cd.Size
+			if a := w.Files[cd.Path]; a.Served() {
+				served++
+			}
+		}
+		where := "the web server doesn't serve them"
+		if served > 0 {
+			where = fmt.Sprintf("%d served to anyone who has their random file names", served)
+		}
+		c.flag(Flag{ID: "gf-logs:" + idPart(d) + ":" + short(sig...), Severity: Review, Kind: KindExposed,
+			Message: fmt.Sprintf("Gravity Forms logging is on, or its old logs are left: %d log files (%d KB) that can hold form submissions, %s; turn logging off once debugging is done and delete them",
+				len(fs), size/1024, where),
+			Untrusted: d + ": " + strings.Join(names, ", ")})
+	}
 	for _, t := range slices.Sorted(maps.Keys(blocked)) {
 		c.info("%d %ss on the server that the public URL doesn't serve", blocked[t], t)
 	}
@@ -319,9 +361,10 @@ func pluginFolder(p, uploads string) string {
 	return uploads + prefix + strings.Join(parts[:min(2, len(parts)-1)], "/")
 }
 
-// uploadsOwner is the active plugin whose own uploads folder (pluginUploads)
-// p is in, on that file's site or network-wide; "" when there's none or no
-// collector ran to say which plugins are active.
+// uploadsOwner is the active plugin that writes and serves p on purpose
+// (pluginUploads), on that file's site or network-wide; "" when there's none,
+// p's name suggests people's data, or no collector ran to say which plugins
+// are active.
 func (c *checker) uploadsOwner(p, uploads string) string {
 	s := c.in.Facts.Site
 	rest, ok := strings.CutPrefix(p, uploads)
@@ -332,10 +375,17 @@ func (c *checker) uploadsOwner(p, uploads string) string {
 	if m := blogRE.FindStringSubmatch(rest); m != nil {
 		blog, rest = m[1], rest[len(m[0]):]
 	}
-	dir, _, _ := strings.Cut(rest, "/")
-	for _, f := range append(slices.Clone(s.ActivePlugins[blog]), s.ActivePlugins["network"]...) {
-		if slices.Contains(pluginUploads[dir], pluginName(f)) {
-			return pluginName(f)
+	if personal(path.Base(rest)) {
+		return ""
+	}
+	for _, u := range pluginUploads {
+		if !u.path.MatchString(rest) {
+			continue
+		}
+		for _, f := range append(slices.Clone(s.ActivePlugins[blog]), s.ActivePlugins["network"]...) {
+			if slices.Contains(u.plugins, pluginName(f)) {
+				return pluginName(f)
+			}
 		}
 	}
 	return ""

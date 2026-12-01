@@ -391,10 +391,12 @@ func TestContent(t *testing.T) {
 	s.Content = []Match{
 		{Kind: "script-src", Hash: "h1", Snippet: "tags.example", Count: 2, At: []Location{{Table: "posts", ID: 3, Field: "post_content"}, {Table: "options", Key: "widget"}}},
 		{Kind: "script-inline", Hash: "h2", Encoded: true, Count: 1, At: []Location{{Table: "posts", ID: 4, Field: "post_content"}}},
+		// An embed the classic editor stored HTML-escaped: judged as if plain.
+		{Kind: "iframe", Hash: "h3", Snippet: "video.example", Escaped: true, Count: 1, At: []Location{{Table: "posts", ID: 5, Field: "post_content"}}},
 	}
 	r := judge(nil, s, Policy{}, nil)
 	got := ids(r)
-	if got["content:h1"] != Review || got["content:h2"] != Urgent {
+	if got["content:h1"] != Review || got["content:h2"] != Urgent || got["content:h3"] != Review {
 		t.Fatalf("content flags %v", got)
 	}
 	// Accepted where it is now: quiet while its places stay, back in a new one.
