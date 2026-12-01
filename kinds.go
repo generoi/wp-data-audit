@@ -74,7 +74,7 @@ var kindGroup = map[Kind]Group{
 	KindAppPassword: Accounts, KindSession: Accounts, KindWooKey: Accounts, KindDormant: Accounts, KindLeaver: Accounts,
 	KindCollaborator: Access, KindDeployKey: Access, KindKinstaUser: Access, KindSFTP: Access,
 	KindOption: Options, KindCron: Options, KindPlugin: Plugins,
-	KindFile:    Files, KindRelease: Files, KindChecksum: Files,
+	KindFile: Files, KindRelease: Files, KindChecksum: Files,
 	KindExposed: Exposed, KindPublic: Public, KindRetention: Retention, KindContent: Content,
 }
 

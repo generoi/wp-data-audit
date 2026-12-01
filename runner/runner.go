@@ -132,9 +132,9 @@ func (c *capped) Write(b []byte) (int, error) {
 // Options are a run's choices; zero values are the defaults.
 type Options struct {
 	Skip   audit.Skip
-	Client *http.Client  // for the public URLs; web.NewClient when nil
-	Store  *store.Store  // store.Default when nil
-	Config *Config       // LoadConfig when nil
+	Client *http.Client // for the public URLs; web.NewClient when nil
+	Store  *store.Store // store.Default when nil
+	Config *Config      // LoadConfig when nil
 	// Browse loads a home page in a fresh browser for the cookies it sets
 	// before consent (browser.Visit); nil leaves them unchecked.
 	Browse func(ctx context.Context, url string) ([]audit.Cookie, error)

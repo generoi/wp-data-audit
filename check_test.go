@@ -286,10 +286,10 @@ func TestAccountSignals(t *testing.T) {
 	s.WooKeys = []WooKey{{Blog: 1, ID: 4, Permissions: "read_write", TruncatedKey: "abc1234"}}
 	got := ids(judge(baselineOf(site0()), s, Policy{}, nil))
 	for id, sev := range map[string]Severity{
-		"caps:9:" + short("manage_options"):                         Urgent,
-		"registration:editor":                                       Urgent,
+		"caps:9:" + short("manage_options"):                           Urgent,
+		"registration:editor":                                         Urgent,
 		"public-role:3:subscriber:" + short("manage_options", "read"): Urgent,
-		"woo-key:1:4:abc1234":                                       Urgent,
+		"woo-key:1:4:abc1234":                                         Urgent,
 	} {
 		if got[id] != sev {
 			t.Errorf("%s: %q, want %s", id, got[id], sev)

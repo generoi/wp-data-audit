@@ -264,14 +264,18 @@ func transport(t runner.Target, wp, shell, collectorIn, hasherIn string) runner.
 		tr.Hash = func(_ context.Context, _ string, out io.Writer) error { return copyInput(hasherIn, out) }
 	case shell != "":
 		argv := strings.Fields(shell)
-		tr.Hash = func(ctx context.Context, script string, out io.Writer) error { return pipe(ctx, t.Repo, argv, script, out) }
+		tr.Hash = func(ctx context.Context, script string, out io.Writer) error {
+			return pipe(ctx, t.Repo, argv, script, out)
+		}
 	case wp == "":
 		argv, err := aliasSSH(t.Repo, t.Env)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "wp-data-audit: hasher:", err)
 			break
 		}
-		tr.Hash = func(ctx context.Context, script string, out io.Writer) error { return pipe(ctx, t.Repo, argv, script, out) }
+		tr.Hash = func(ctx context.Context, script string, out io.Writer) error {
+			return pipe(ctx, t.Repo, argv, script, out)
+		}
 	}
 	return tr
 }
