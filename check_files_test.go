@@ -384,6 +384,25 @@ func TestExposedPluginPathsAndGFLogs(t *testing.T) {
 	if n := noteTexts(r); !strings.Contains(n, "1 files in webappick-product-feed-for-woocommerce's own") || !strings.Contains(n, "1 files in seo-by-rank-math's own") {
 		t.Errorf("notes %s", n)
 	}
+	// A log in use grows and rotates: the folder's flag keeps its id, so an
+	// accept holds.
+	ids := func(r Report) map[string]bool {
+		out := map[string]bool{}
+		for _, fl := range kind(r, KindExposed) {
+			if strings.HasPrefix(fl.ID, "gf-logs:") {
+				out[fl.ID] = true
+			}
+		}
+		return out
+	}
+	before := ids(r)
+	f.Data[4].Size, f.Data[4].Mtime = 4096, 50
+	f.Data = append(f.Data, DataFile{Path: "web/app/uploads/gravity_forms/logs/gravityforms_" + tok + "_20261201000000.txt", Size: 5, Mtime: 51})
+	web[f.Data[len(f.Data)-1].Path] = Answer{Status: 200, Type: "text/plain"}
+	after := ids(Check(Input{Facts: Facts{At: now, Site: site, Files: f, Web: &WebFacts{Base: "https://site.example", Files: web}}, Repo: &Repo{}}).Report)
+	if len(before) != 2 || !maps.Equal(before, after) {
+		t.Errorf("gf-logs ids changed as the logs grew: %v -> %v", before, after)
+	}
 }
 
 func TestPersonalNames(t *testing.T) {
