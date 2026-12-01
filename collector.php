@@ -415,13 +415,22 @@ empty($wpda_skip['retention']) && $wpda_each(function (int $blog) use ($wpdb, &$
         if (is_dir($root) && $has("{$p}gf_entry_meta")) {
             $refs = [];
             $uploadHost = strtolower((string) parse_url($up['baseurl'], PHP_URL_HOST));
+            // On a network whose content URL follows the request's host (a
+            // Bedrock network's WP_CONTENT_URL from WP_HOME), this run sees a
+            // subsite's uploads on the host it runs as, while the subsite stores
+            // and deletes its links on its own home host: that host is its
+            // uploads URL too.
+            $ownHosts = [$uploadHost];
+            if (is_multisite() && !is_main_site()) {
+                $ownHosts[] = strtolower((string) parse_url(home_url(), PHP_URL_HOST));
+            }
             $hosts = [];
             foreach ($wpdb->get_col("SELECT meta_value FROM {$p}gf_entry_meta WHERE meta_value LIKE '%gravity\\_forms%'") as $v) {
                 preg_match_all('#(?:https?://([^/"\'\s]+))?[^"\'\s]*?/gravity_forms/([^"\'\s\]\\\\|]+)#i', stripslashes((string) $v), $m, PREG_SET_ORDER);
                 foreach ($m as $hit) {
                     $refs[rawurldecode($hit[2])] = true;
                     $h = strtolower($hit[1] ?? '');
-                    if ($h !== '' && $h !== $uploadHost) {
+                    if ($h !== '' && !in_array($h, $ownHosts, true)) {
                         $hosts[$h] = ($hosts[$h] ?? 0) + 1;
                     }
                 }
