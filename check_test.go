@@ -122,6 +122,55 @@ func TestNewAdminOutsideDomainsIsUrgent(t *testing.T) {
 	}
 }
 
+// On a multisite whose repo sets client_manages_network_sites, the client's
+// network work isn't flagged: a new site's options, a URL moved within the
+// network's domains, a super admin's site roles. A URL moved off the
+// network's domains and a new admin still are; without the setting, all are.
+func TestClientManagedNetworkSites(t *testing.T) {
+	network := func() *SiteFacts {
+		s := site0()
+		s.Multisite = true
+		s.Options["2:home"] = "https://two.network.example"
+		s.Options["2:siteurl"] = "https://two.network.example/wp"
+		s.Options["home"] = "https://network.example"
+		s.Sensitive = map[string]string{"user_roles": "a"}
+		s.Users = append(s.Users, User{ID: 4, Login: "chief", Email: "chief@network.example", Roles: []string{"2:administrator", "super_admin"}, Privileged: true})
+		return s
+	}
+	s := network()
+	s.Options["3:home"] = "https://three.other.example"
+	s.Options["3:admin_email"] = "someone@mail.example"
+	s.Sensitive["3:user_roles"] = "b"
+	s.Options["2:home"] = "https://renamed.network.example"
+	s.Options["2:siteurl"] = "https://two.attacker.example/wp"
+	s.Users[1].Roles = []string{"2:administrator", "3:administrator", "super_admin"}
+	s.Users = append(s.Users, User{ID: 9, Login: "new", Email: "new@network.example", Roles: []string{"3:administrator"}, Privileged: true})
+
+	on := ids(judge(baselineOf(network()), s, Policy{}, &Repo{ClientManagesNetworkSites: true}))
+	off := ids(judge(baselineOf(network()), s, Policy{}, &Repo{}))
+	has := func(got map[string]Severity, prefix string) bool {
+		for id := range got {
+			if strings.HasPrefix(id, prefix) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, p := range []string{"option:3:home:", "option:3:admin_email:", "sensitive:3:user_roles:", "option:2:home:", "user:4:"} {
+		if has(on, p) {
+			t.Errorf("client's network work flagged: %s", p)
+		}
+		if !has(off, p) {
+			t.Errorf("without the setting, %s wasn't flagged", p)
+		}
+	}
+	for _, p := range []string{"option:2:siteurl:", "user:9:"} {
+		if !has(on, p) {
+			t.Errorf("%s isn't the client's network work but wasn't flagged", p)
+		}
+	}
+}
+
 // A current staff account isn't listed for review, but a new one still is.
 func TestStaffAccountsNotFlagged(t *testing.T) {
 	p := Policy{StaffDomains: []string{"staff.example"}, StaffEmails: []string{"admin@staff.example"}}

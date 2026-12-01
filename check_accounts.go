@@ -34,12 +34,19 @@ func (c *checker) accounts() {
 		c.info("no allowed countries configured: session countries not checked")
 	}
 	active, pluginCaps := c.activeFolders(""), 0
+	net := c.clientNetwork()
 	for _, u := range s.Users {
 		who := fmt.Sprintf("user %d %q <%s> roles %s", u.ID, u.Login, u.Email, strings.Join(u.Roles, ","))
 		if u.Privileged {
 			roles := slices.Sorted(slices.Values(u.Roles))
 			p, had := prev.user(u.ID)
 			changed := prev != nil && (!had || !p.Privileged || !slices.Equal(p.Roles, roles))
+			// On a network the client manages, a super admin gaining or losing
+			// a site's role is the client staffing its sites: a super admin can
+			// already do everything there.
+			if changed && had && net != nil && slices.Contains(p.Roles, "super_admin") && slices.Contains(roles, "super_admin") {
+				changed = false
+			}
 			msg := "account with a role the public can't get"
 			if changed {
 				msg = "new account with a role the public can't get, or its roles changed"

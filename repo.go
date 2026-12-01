@@ -43,7 +43,8 @@ const ContentDir = "web/app"
 // countries beyond the allowed ones that an account, by user id, logs in
 // from on purpose; necessary_cookies are the strictly necessary cookies the
 // home page sets before consent, by name (or a prefix ending in *), each
-// with why. A file of its own, not
+// with why; client_manages_network_sites is true on a multisite whose client
+// creates, renames and staffs its network's sites themselves. A file of its own, not
 // composer.json: Composer's lock hash covers `extra`.
 const SettingsFile = "data-audit.json"
 
@@ -68,6 +69,10 @@ type Repo struct {
 	// NecessaryCookies are cookie names (or prefixes ending in *) the home
 	// page sets before consent on purpose, each with why.
 	NecessaryCookies map[string]string
+	// ClientManagesNetworkSites: on a multisite, the client creates, renames
+	// and staffs the network's sites, so a new site's options, URL moves
+	// within the network's domains and a super admin's roles aren't news.
+	ClientManagesNetworkSites bool
 	// WPOrgPlugins are the wordpress.org slugs of the plugins it deploys
 	// from wordpress.org (wp-plugin/ or wpackagist-plugin/ packages).
 	WPOrgPlugins []string
@@ -288,6 +293,7 @@ func ReadRepo(dir string) (*Repo, error) {
 		InactivePlugins  []string            `json:"inactive_plugins"`
 		LoginCountries   map[string][]string `json:"login_countries"`
 		NecessaryCookies map[string]string   `json:"necessary_cookies"`
+		NetworkSites     bool                `json:"client_manages_network_sites"`
 	}
 	if err := readJSON(filepath.Join(dir, SettingsFile), &settings); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
@@ -298,6 +304,7 @@ func ReadRepo(dir string) (*Repo, error) {
 	exp.InactivePlugins = settings.InactivePlugins
 	exp.LoginCountries = settings.LoginCountries
 	exp.NecessaryCookies = settings.NecessaryCookies
+	exp.ClientManagesNetworkSites = settings.NetworkSites
 	var lock struct {
 		Packages    []lockPackage `json:"packages"`
 		PackagesDev []lockPackage `json:"packages-dev"`
