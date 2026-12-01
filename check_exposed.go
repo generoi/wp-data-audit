@@ -303,14 +303,15 @@ func (c *checker) exposed() {
 			Untrusted: g + ": " + strings.Join(list, ", ")})
 	}
 	// Gravity Forms' logs, served or not: logging switched on (or old logs
-	// left) keeps form submissions on the server. One review flag per folder.
+	// left) keeps form submissions on the server. One review flag per folder,
+	// keyed on the folder alone: a log in use grows and rotates, so an id over
+	// its files would change daily and no accept would hold.
 	for _, d := range slices.Sorted(maps.Keys(gfLogs)) {
 		fs := gfLogs[d]
-		var sig, names []string
+		var names []string
 		served := 0
 		var size int64
 		for _, cd := range fs {
-			sig = append(sig, cd.Path, fmt.Sprint(cd.Size), fmt.Sprint(cd.Mtime))
 			names = append(names, path.Base(cd.Path))
 			size += cd.Size
 			if a := w.Files[cd.Path]; a.Served() {
@@ -321,7 +322,7 @@ func (c *checker) exposed() {
 		if served > 0 {
 			where = fmt.Sprintf("%d served to anyone who has their random file names", served)
 		}
-		c.flag(Flag{ID: "gf-logs:" + idPart(d) + ":" + short(sig...), Severity: Review, Kind: KindExposed,
+		c.flag(Flag{ID: "gf-logs:" + idPart(d), Severity: Review, Kind: KindExposed,
 			Message: fmt.Sprintf("Gravity Forms logging is on, or its old logs are left: %d log files (%d KB) that can hold form submissions, %s; turn logging off once debugging is done and delete them",
 				len(fs), size/1024, where),
 			Untrusted: d + ": " + strings.Join(names, ", ")})
