@@ -158,9 +158,10 @@ func (c *checker) now() time.Time {
 	return c.in.Facts.At
 }
 
-// flag adds f unless it was accepted, at the severity today's rules give it.
+// flag adds f unless it was accepted (anywhere it appears, or pinned to the
+// places it appears now), at the severity today's rules give it.
 func (c *checker) flag(f Flag) {
-	if c.p.Accepted[f.ID] {
+	if c.p.Accepted[f.ID] || (f.Pin != "" && c.p.Accepted[f.ID+"@"+f.Pin]) {
 		return
 	}
 	c.r.Flags = append(c.r.Flags, f)

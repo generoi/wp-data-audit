@@ -176,6 +176,17 @@ func (s Store) Accepted(k Key) (map[string]bool, error) {
 // IDs are the same on each (the value's hash; the user's email and role;
 // the plugin's slug and last release, so a new release ends it).
 func (s Store) Accept(k Key, ids []string, reason, by string, everywhere bool) error {
+	return s.accept(k, ids, reason, by, everywhere, false)
+}
+
+// AcceptPinned accepts content flags only where they appear now: the
+// decision is "ID@Pin", so the flag comes back when its value turns up in a
+// new place (old content nobody adds to, as opposed to a tool in active use).
+func (s Store) AcceptPinned(k Key, ids []string, reason, by string) error {
+	return s.accept(k, ids, reason, by, false, true)
+}
+
+func (s Store) accept(k Key, ids []string, reason, by string, everywhere, pinned bool) error {
 	if strings.TrimSpace(reason) == "" {
 		return errors.New("accept: say why (the reason is what the next audit's triage reads)")
 	}
@@ -204,6 +215,15 @@ func (s Store) Accept(k Key, ids []string, reason, by string, everywhere bool) e
 		f := last.Flags[i]
 		if everywhere && f.Kind != audit.KindContent && f.Kind != audit.KindKinstaUser && !strings.HasPrefix(id, "plugin-stale:") {
 			return fmt.Errorf("%s: only content, Kinsta user and stale plugin flags can be accepted everywhere", id)
+		}
+		if pinned {
+			if f.Pin == "" {
+				return fmt.Errorf("%s: only content flags can be accepted where they are now", id)
+			}
+			// One decision per value: a pinned accept replaces an earlier one
+			// (and an unpinned accept of the same value, which would cover more).
+			list = slices.DeleteFunc(list, func(d Decision) bool { return d.ID == id || strings.HasPrefix(d.ID, id+"@") })
+			id += "@" + f.Pin
 		}
 		list = slices.DeleteFunc(list, func(d Decision) bool { return d.ID == id })
 		list = append(list, Decision{ID: id, Reason: reason, By: by, At: time.Now().UTC(), Flag: f.Message + ": " + f.Untrusted})

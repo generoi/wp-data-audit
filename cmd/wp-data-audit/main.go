@@ -37,9 +37,10 @@ const usage = `usage:
       --wp replaces "vendor/bin/wp @<env>", --sh the ssh to the alias's host
       (e.g. --env local --wp "ddev wp" --sh "ddev exec sh -s");
       --collector, --hasher judge saved outputs instead (- for stdin).
-  wp-data-audit accept --reason WHY [--everywhere] [--env production] [--repo DIR] ID...
+  wp-data-audit accept --reason WHY [--everywhere|--only-here] [--env production] [--repo DIR] ID...
       accept flags from the last audit; they stay quiet until what they describe changes.
       --everywhere: content flags (a script or iframe host), Kinsta users and stale plugins, on every site
+      --only-here: content flags only where they appear now (old content), flagged again in a new place
   wp-data-audit accepted [--env production] [--repo DIR] [--json]
       list the accepted flags (this site's and every site's): who, when, why, what they said
   wp-data-audit script collector|hasher [--repo DIR] [--only|--skip CHECKS]
@@ -113,11 +114,18 @@ func accept(args []string) error {
 	fs, target := flags("accept")
 	reason := fs.String("reason", "", "why these are expected (required)")
 	everywhere := fs.Bool("everywhere", false, "accept content, Kinsta user and stale plugin flags on every site")
+	onlyHere := fs.Bool("only-here", false, "accept content flags only where they appear now: flagged again in a new place")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() == 0 {
 		return errors.New("accept: which flag IDs?")
+	}
+	if *onlyHere {
+		if *everywhere {
+			return errors.New("accept: --only-here and --everywhere don't go together")
+		}
+		return store.Default().AcceptPinned(target().Key(), fs.Args(), *reason, os.Getenv("USER"))
 	}
 	return store.Default().Accept(target().Key(), fs.Args(), *reason, os.Getenv("USER"), *everywhere)
 }

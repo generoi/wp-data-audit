@@ -17,6 +17,9 @@ type Flag struct {
 	Kind      Kind     `json:"kind"`
 	Message   string   `json:"message"`
 	Untrusted string   `json:"untrusted,omitempty"`
+	// Pin identifies where a content flag's value appears (its places and how
+	// many): accepting "ID@Pin" holds only while it appears nowhere else.
+	Pin string `json:"pin,omitempty"`
 }
 
 // Note is something the report says besides flags. A Problem is a check that

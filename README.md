@@ -110,7 +110,10 @@ one are tagged with their blog id, and network admins show as `super_admin`.
 
 Users with only public roles are only counted. Content is never copied,
 only the match (a script's host, an iframe's host, an inline script cut short),
-so one accepted value is accepted wherever it appears.
+so one accepted value is accepted wherever it appears. `accept --only-here`
+accepts it only where it appears now (old content nobody adds to): the flag
+comes back when the value turns up in a new place. Revisions and trashed
+posts, and their meta, aren't scanned.
 
 ## Use
 

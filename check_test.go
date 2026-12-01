@@ -392,9 +392,26 @@ func TestContent(t *testing.T) {
 		{Kind: "script-src", Hash: "h1", Snippet: "tags.example", Count: 2, At: []Location{{Table: "posts", ID: 3, Field: "post_content"}, {Table: "options", Key: "widget"}}},
 		{Kind: "script-inline", Hash: "h2", Encoded: true, Count: 1, At: []Location{{Table: "posts", ID: 4, Field: "post_content"}}},
 	}
-	got := ids(judge(nil, s, Policy{}, nil))
+	r := judge(nil, s, Policy{}, nil)
+	got := ids(r)
 	if got["content:h1"] != Review || got["content:h2"] != Urgent {
 		t.Fatalf("content flags %v", got)
+	}
+	// Accepted where it is now: quiet while its places stay, back in a new one.
+	var pin string
+	for _, f := range r.Flags {
+		if f.ID == "content:h1" {
+			pin = f.Pin
+		}
+	}
+	pinned := Policy{Accepted: map[string]bool{"content:h1@" + pin: true}}
+	if pin == "" || ids(judge(nil, s, pinned, nil))["content:h1"] != "" {
+		t.Fatalf("pinned accept %q didn't hold", pin)
+	}
+	s.Content[0].Count++
+	s.Content[0].At = append(s.Content[0].At, Location{Table: "posts", ID: 9, Field: "post_content"})
+	if ids(judge(nil, s, pinned, nil))["content:h1"] != Review {
+		t.Fatal("pinned accept held in a new place")
 	}
 }
 
