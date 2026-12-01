@@ -563,7 +563,9 @@ $wpda_pm = function (string $re, string $t, &$m = null, int $flags = PREG_PATTER
 
     return $r;
 };
-$wpda_scan = function (string $t, bool $encoded, int $depth = 0) use (&$wpda_scan, $wpda_host, $wpda_iframe, $wpda_pm): array {
+// $encoded is how a hit was hidden: '' plain, 'base64' (obfuscation), or
+// 'escaped' (HTML entities or URL encoding, how editors and fields store markup).
+$wpda_scan = function (string $t, string $encoded, int $depth = 0) use (&$wpda_scan, $wpda_host, $wpda_iframe, $wpda_pm): array {
     $found = [];
     $add = function (string $kind, string $value) use (&$found, $encoded) {
         $found[$kind . "\0" . $value] = [$kind, $value, $encoded];
@@ -621,7 +623,7 @@ $wpda_scan = function (string $t, bool $encoded, int $depth = 0) use (&$wpda_sca
     if ($depth === 0) {
         if ($wpda_pm('#(?:PHNjcmlwd|PGlmcmFtZ)[A-Za-z0-9+/=]{0,4000}#', $t, $m)) {
             foreach ($m[0] as $b) {
-                $found += $wpda_scan((string) base64_decode($b), true, 1);
+                $found += $wpda_scan((string) base64_decode($b), 'base64', 1);
             }
         }
         $rest = $spans ? str_replace($spans, ' ', $t) : $t;
@@ -630,7 +632,7 @@ $wpda_scan = function (string $t, bool $encoded, int $depth = 0) use (&$wpda_sca
             $n = urldecode($n);
         }
         if ($n !== $rest) {
-            foreach ($wpda_scan($n, true, 1) as $k => $f) {
+            foreach ($wpda_scan($n, 'escaped', 1) as $k => $f) {
                 $found[$k] ??= $f;
             }
         }
@@ -646,7 +648,7 @@ $wpda_record = function (string $table, int $id, string $field, string $key, ?st
     if ($text === null || $text === '') {
         return;
     }
-    foreach ($wpda_scan($text, false) as [$kind, $value, $encoded]) {
+    foreach ($wpda_scan($text, '') as [$kind, $value, $encoded]) {
         $hash = substr(hash('sha256', $kind . "\0" . $value), 0, 16);
         if (! isset($wpda_hits[$hash])) {
             if (count($wpda_hits) >= $wpda_max) {
@@ -654,7 +656,7 @@ $wpda_record = function (string $table, int $id, string $field, string $key, ?st
 
                 continue;
             }
-            $wpda_hits[$hash] = ['kind' => $kind, 'hash' => $hash, 'snippet' => mb_substr($value, 0, 160), 'encoded' => $encoded, 'count' => 0, 'at' => []];
+            $wpda_hits[$hash] = ['kind' => $kind, 'hash' => $hash, 'snippet' => mb_substr($value, 0, 160), 'encoded' => $encoded === 'base64', 'escaped' => $encoded === 'escaped', 'count' => 0, 'at' => []];
         }
         $wpda_hits[$hash]['count']++;
         if (count($wpda_hits[$hash]['at']) < 5) {

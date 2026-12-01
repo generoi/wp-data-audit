@@ -215,7 +215,8 @@ type Match struct {
 	Kind    string     `json:"kind"`
 	Hash    string     `json:"hash"`
 	Snippet string     `json:"snippet"`
-	Encoded bool       `json:"encoded"`
+	Encoded bool       `json:"encoded"` // hidden in base64: obfuscation
+	Escaped bool       `json:"escaped"` // HTML entities or URL encoding, as editors store markup
 	Count   int        `json:"count"`
 	At      []Location `json:"at"`
 }

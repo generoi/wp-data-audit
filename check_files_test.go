@@ -292,12 +292,13 @@ func TestExposed(t *testing.T) {
 	}
 }
 
-// A plugin's own uploads folder is only counted while the plugin is active on
-// that file's site; left behind, it's flagged. A folder the repo declares
-// public is only counted.
+// A plugin's own uploads files are only counted while the plugin is active on
+// that file's site; left behind, they're flagged, and so is a name suggesting
+// people's data next to them. A folder the repo declares public is only counted.
 func TestExposedOwnedFolders(t *testing.T) {
 	f := &FileFacts{Content: "web/app", Data: []DataFile{
-		{Path: "web/app/uploads/wpallexport/exports/a1/quotes-export.csv", Size: 1, Mtime: 1},
+		{Path: "web/app/uploads/wpallexport/exports/0123456789abcdef0123456789abcdef/product-feed.csv", Size: 1, Mtime: 1},
+		{Path: "web/app/uploads/wpallexport/exports/0123456789abcdef0123456789abcdef/orders-export.csv", Size: 8, Mtime: 8},
 		{Path: "web/app/uploads/wpallimport/files/hubspot.csv", Size: 2, Mtime: 2},
 		{Path: "web/app/uploads/sites/2/wpallexport/exports/b2/x.csv", Size: 3, Mtime: 3},
 		{Path: "web/app/uploads/models/mc6-t-3d/index.html", Size: 4, Mtime: 4},
@@ -320,7 +321,7 @@ func TestExposedOwnedFolders(t *testing.T) {
 		flagged = append(flagged, strings.SplitN(fl.Untrusted, ":", 2)[0])
 	}
 	slices.Sort(flagged)
-	want := []string{"web/app/uploads/models/mc6-t-3d-old", "web/app/uploads/sites/2/wpallexport/exports", "web/app/uploads/wpallimport/files"}
+	want := []string{"web/app/uploads/models/mc6-t-3d-old", "web/app/uploads/sites/2/wpallexport/exports", "web/app/uploads/wpallexport/exports", "web/app/uploads/wpallimport/files"}
 	if !slices.Equal(flagged, want) {
 		t.Errorf("flagged %v, want %v", flagged, want)
 	}
@@ -334,6 +335,54 @@ func TestExposedOwnedFolders(t *testing.T) {
 	r = Check(Input{Facts: Facts{At: now, Files: f, Web: &WebFacts{Base: "https://site.example", Files: served}}, Repo: repo}).Report
 	if len(kind(r, KindExposed)) != 5 {
 		t.Errorf("without site facts: %v", kind(r, KindExposed))
+	}
+}
+
+// Feed and sitemap plugins own only the exact files they serve; anything else
+// in their folders is judged as usual. Gravity Forms' logs are one review flag
+// per folder, served or not, while one without GF's random token is urgent.
+func TestExposedPluginPathsAndGFLogs(t *testing.T) {
+	tok := "0123456789abcdef0123456789abcdef01234567"
+	f := &FileFacts{Content: "web/app", Data: []DataFile{
+		{Path: "web/app/uploads/woo-feed/google/xml/google-shopping-feed.xml", Size: 1, Mtime: 1},
+		{Path: "web/app/uploads/woo-feed/logs-abc/google-shopping-feed.csv", Size: 2, Mtime: 2},
+		{Path: "web/app/uploads/sites/2/rank-math/rank_math_0123456789abcdef0123456789abcdef.xml", Size: 3, Mtime: 3},
+		{Path: "web/app/uploads/sites/2/rank-math/export.csv", Size: 4, Mtime: 4},
+		{Path: "web/app/uploads/gravity_forms/logs/gravityforms_" + tok + ".txt", Size: 2048, Mtime: 5},
+		{Path: "web/app/uploads/gravity_forms/logs/gravityformsmailchimp_" + tok + "_20261116101905.txt", Size: 1024, Mtime: 6},
+		{Path: "web/app/uploads/sites/3/gravity_forms/logs/gravityforms_" + tok + ".txt", Size: 10, Mtime: 7},
+		{Path: "web/app/uploads/sites/4/gravity_forms/logs/debug.txt", Size: 11, Mtime: 8},
+	}}
+	web := map[string]Answer{}
+	for _, d := range f.Data {
+		web[d.Path] = Answer{Status: 200, Type: "text/plain"}
+	}
+	web["web/app/uploads/sites/3/gravity_forms/logs/gravityforms_"+tok+".txt"] = Answer{Status: 403}
+	site := &SiteFacts{ActivePlugins: map[string][]string{
+		"network": {"webappick-product-feed-for-woocommerce/woo-feed.php", "seo-by-rank-math/rank-math.php"},
+	}}
+	r := Check(Input{Facts: Facts{At: now, Site: site, Files: f, Web: &WebFacts{Base: "https://site.example", Files: web}}, Repo: &Repo{}}).Report
+	got := map[string]Severity{}
+	for _, fl := range kind(r, KindExposed) {
+		got[strings.SplitN(fl.Untrusted, ":", 2)[0]] = fl.Severity
+	}
+	want := map[string]Severity{
+		"web/app/uploads/woo-feed/logs-abc":          Urgent, // a copy outside the feed paths
+		"web/app/uploads/sites/2/rank-math":          Urgent, // export.csv isn't a sitemap cache
+		"web/app/uploads/gravity_forms/logs":         Review,
+		"web/app/uploads/sites/3/gravity_forms/logs": Review, // not served: still logging
+		"web/app/uploads/sites/4/gravity_forms/logs": Urgent, // no token: guessable
+	}
+	for k, sev := range want {
+		if got[k] != sev {
+			t.Errorf("%s: %q, want %q (all: %v)", k, got[k], sev, got)
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("flags %v, want %v", got, want)
+	}
+	if n := noteTexts(r); !strings.Contains(n, "1 files in webappick-product-feed-for-woocommerce's own") || !strings.Contains(n, "1 files in seo-by-rank-math's own") {
+		t.Errorf("notes %s", n)
 	}
 }
 
@@ -439,7 +488,7 @@ func TestScriptAndParseSite(t *testing.T) {
 
 // The collector's content scan, run on its own: a plain script or iframe
 // with an entity in it is one plain hit, not an encoded one as well; an
-// entity-encoded script is still caught as encoded.
+// entity-encoded script is caught as escaped, a base64 one as base64.
 func TestContentScanEncoded(t *testing.T) {
 	php, err := exec.LookPath("php")
 	if err != nil {
@@ -454,11 +503,12 @@ func TestContentScanEncoded(t *testing.T) {
 		"escape helper":   {`<p>x</p><script>function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</script>`, "script-inline"},
 		"map attribution": {`<script>L.tileLayer(u,{attribution:'&copy; OpenStreetMap'})</script>`, "script-inline"},
 		"iframe query":    {`<iframe src="https://www.youtube.com/embed/x?a=1&amp;b=2"></iframe>`, "iframe"},
-		"encoded":         {`<p>&lt;script src="https://evil.example/x.js"&gt;&lt;/script&gt;</p>`, "encoded script-src"},
+		"encoded":         {`<p>&lt;script src="https://evil.example/x.js"&gt;&lt;/script&gt;</p>`, "escaped script-src"},
+		"base64":          {`<p>PHNjcmlwdCBzcmM9Imh0dHBzOi8vZXZpbC5leGFtcGxlL3guanMiPjwvc2NyaXB0Pg==</p>`, "base64 script-src"},
 		"plain and encoded": {`<script>a='&amp;'</script><p>&lt;script src="https://evil.example/x.js"&gt;&lt;/script&gt;</p>`,
-			"encoded script-src script-inline"},
+			"escaped script-src script-inline"},
 		// An unclosed script runs to the end: what's encoded after it is rescanned.
-		"unclosed": {`<script>a='&amp;'; &lt;iframe src="https://evil.example/"&gt;`, "encoded iframe encoded script-inline script-inline"},
+		"unclosed": {`<script>a='&amp;'; &lt;iframe src="https://evil.example/"&gt;`, "escaped iframe escaped script-inline script-inline"},
 	}
 	in := map[string]string{}
 	for name, c := range cases {
@@ -469,7 +519,7 @@ func TestContentScanEncoded(t *testing.T) {
 	driver := "<?php\n$wpda_self = 'site.example';" + scan + `
 $out = [];
 foreach (json_decode(stream_get_contents(STDIN), true) as $name => $text) {
-    $hits = array_map(fn ($f) => ($f[2] ? 'encoded ' : '') . $f[0], array_values($wpda_scan($text, false)));
+    $hits = array_map(fn ($f) => ($f[2] !== '' ? $f[2] . ' ' : '') . $f[0], array_values($wpda_scan($text, '')));
     sort($hits);
     $out[$name] = implode(' ', $hits);
 }
