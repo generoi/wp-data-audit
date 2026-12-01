@@ -106,7 +106,7 @@ func (c *checker) retention() {
 			list = append(list, fmt.Sprintf("form %d %q", f.FormID, f.Title))
 		}
 		c.flag(Flag{ID: fmt.Sprintf("retention:honeypot:%d:%s", b, short(ids...)), Severity: Review, Kind: KindRetention,
-			Message: fmt.Sprintf("%d forms throw away what their honeypot catches, so a real person it catches (a stale page failing state validation) is lost unseen: set Form Settings → Spam to keep them as spam", len(ids)),
+			Message:   fmt.Sprintf("%d forms throw away what their honeypot catches, so a real person it catches (a stale page failing state validation) is lost unseen: set Form Settings → Spam to keep them as spam", len(ids)),
 			Untrusted: fmt.Sprintf("blog %d: %s", b, strings.Join(list, "; "))})
 	}
 	// A state token shorter than StateLifespanMin, one flag per site: a
@@ -123,7 +123,7 @@ func (c *checker) retention() {
 	}
 	if len(brief) > 0 {
 		c.flag(Flag{ID: "retention:state-lifespan", Severity: Review, Kind: KindRetention,
-			Message: fmt.Sprintf("Gravity Forms' state token lasts %d h, so every submission from a page cached longer is rejected: set gform_state_lifespan to 366 days in a mu-plugin (a theme's filter doesn't count here)", least/3600),
+			Message:   fmt.Sprintf("Gravity Forms' state token lasts %d h, so every submission from a page cached longer is rejected: set gform_state_lifespan to 366 days in a mu-plugin (a theme's filter doesn't count here)", least/3600),
 			Untrusted: "blogs " + strings.Join(brief, ", ")})
 	}
 	// Upload files no entry references, one flag per site: the entries were

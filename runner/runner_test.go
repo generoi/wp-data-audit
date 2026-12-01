@@ -34,7 +34,9 @@ type roundTrip func(*http.Request) (*http.Response, error)
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // noGH stands in for gh: no test runs the real one.
-func noGH(context.Context, string, ...string) ([]byte, error) { return nil, errors.New("no gh in tests") }
+func noGH(context.Context, string, ...string) ([]byte, error) {
+	return nil, errors.New("no gh in tests")
+}
 
 // Access: gh's two reads (collaborators, deploy keys) and the caller's
 // Kinsta func, judged with the rest; --only access runs neither script.
@@ -222,7 +224,10 @@ func TestRunNothingRan(t *testing.T) {
 func TestSkipNeedsNoCollector(t *testing.T) {
 	e := newEnv(t)
 	var calls atomic.Int32
-	collect := func(ctx context.Context, s string, w io.Writer) error { calls.Add(1); return fixed(collected)(ctx, s, w) }
+	collect := func(ctx context.Context, s string, w io.Writer) error {
+		calls.Add(1)
+		return fixed(collected)(ctx, s, w)
+	}
 	skip, err := audit.ParseSkip("files", "")
 	if err != nil {
 		t.Fatal(err)

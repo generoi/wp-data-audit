@@ -162,7 +162,7 @@ func TestReleaseEditedCheckoutComparedWithLockRef(t *testing.T) {
 		"web/app/plugins/fork/inc/b.php": sum("<?php // b, edited"),
 	}
 	server := map[string]string{
-		"web/app/plugins/fork/inc/a.php": sum("<?php // a"),     // the ref's
+		"web/app/plugins/fork/inc/a.php": sum("<?php // a"),      // the ref's
 		"web/app/plugins/fork/inc/b.php": sum("<?php // b, bad"), // neither
 	}
 	repo := &Repo{Plugins: map[string]bool{"fork": true}, MuPlugins: map[string]bool{}, Dropins: map[string]bool{}, Revision: "abc123def", Local: local,
@@ -218,12 +218,12 @@ func TestExposed(t *testing.T) {
 		}
 	}
 	w := &WebFacts{Base: "https://site.example", Files: map[string]Answer{
-		"web/backup.sql": {Status: 200, Type: "application/sql"},
-		"web/app/uploads/old.zip": {Status: 301},
-		"web/app/uploads/2024/05/customers-export.xlsx":        {Status: 200, Type: "text/csv"},
-		"web/app/uploads/wpallimport/files/asiakkaat_2019.csv": {Status: 200, Type: "text/csv"},
-		"web/app/uploads/wc-logs/x.log":                        {Status: 403},
-		"web/app/uploads/sites/2/complianz/snapshots/policy.pdf": {Status: 404},
+		"web/backup.sql":                                               {Status: 200, Type: "application/sql"},
+		"web/app/uploads/old.zip":                                      {Status: 301},
+		"web/app/uploads/2024/05/customers-export.xlsx":                {Status: 200, Type: "text/csv"},
+		"web/app/uploads/wpallimport/files/asiakkaat_2019.csv":         {Status: 200, Type: "text/csv"},
+		"web/app/uploads/wc-logs/x.log":                                {Status: 403},
+		"web/app/uploads/sites/2/complianz/snapshots/policy.pdf":       {Status: 404},
 		"web/app/uploads/gravity_forms/export/export-1700000000.csv":   {Status: 200, Type: "text/csv"},
 		"web/app/uploads/gravity_forms/logs/gravityforms_0123abcd.txt": {Status: 403},
 	}, Listings: map[string]Listing{"web/app/uploads/wpallimport/files": {Listed: true}}}
@@ -233,7 +233,7 @@ func TestExposed(t *testing.T) {
 		got[strings.SplitN(f.Untrusted, " ", 2)[0]] = f.Severity
 	}
 	for p, want := range map[string]Severity{
-		"web/backup.sql": Urgent,
+		"web/backup.sql":                                Urgent,
 		"web/app/uploads/wpallimport/files:":            Urgent, // one flag for the plugin folder
 		"web/app/uploads/2024/05/customers-export.xlsx": Review, // media library: public on purpose
 		"web/app/uploads/old.zip":                       Review, // a redirect isn't the file
