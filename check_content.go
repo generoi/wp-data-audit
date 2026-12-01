@@ -13,7 +13,9 @@ func (c *checker) content() {
 	s := c.in.Facts.Site
 	for _, m := range s.Content {
 		var where []string
+		pin := []string{fmt.Sprint(m.Count)}
 		for _, x := range m.At {
+			pin = append(pin, fmt.Sprintf("%d/%s/%d/%s/%s", x.Blog, x.Table, x.ID, x.Field, x.Key))
 			w := ""
 			if s.Multisite {
 				w = fmt.Sprintf("blog %d ", x.Blog)
@@ -36,7 +38,7 @@ func (c *checker) content() {
 			msg += " (encoded)"
 		}
 		c.flag(Flag{ID: "content:" + m.Hash, Severity: sev(m.Kind == "php-call" || m.Encoded), Kind: KindContent,
-			Message: msg, Untrusted: m.Snippet + " | at " + strings.Join(where, "; ")})
+			Message: msg, Untrusted: m.Snippet + " | at " + strings.Join(where, "; "), Pin: short(pin...)})
 	}
 	if s.ContentTruncated {
 		c.problem("content scan stopped at its limit: more matches than listed")

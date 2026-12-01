@@ -738,7 +738,9 @@ empty($wpda_skip['content']) && $wpda_each(function (int $blog) use ($wpdb, $wpd
         $wpda_record('posts', (int) $r->wpda_k, 'post_excerpt', '', $r->post_excerpt);
     });
     // _oembed_* is WordPress's cache of embed HTML for URLs already in content.
-    $wpda_query("SELECT meta_id AS wpda_k, post_id, meta_key, meta_value FROM {$wpdb->postmeta} WHERE meta_key NOT LIKE '\\_oembed\\_%' AND ", 'meta_id', ['meta_value'], function ($r) use ($wpda_record) {
+    // Revisions' and trashed posts' meta are left out, as their posts are above:
+    // copies of what the live post holds, and each edit would add more.
+    $wpda_query("SELECT m.meta_id AS wpda_k, m.post_id, m.meta_key, m.meta_value FROM {$wpdb->postmeta} m JOIN {$wpdb->posts} p ON p.ID = m.post_id AND p.post_type <> 'revision' AND p.post_status <> 'trash' WHERE m.meta_key NOT LIKE '\\_oembed\\_%' AND ", 'm.meta_id', ['m.meta_value'], function ($r) use ($wpda_record) {
         $wpda_record('postmeta', (int) $r->post_id, 'meta_value', (string) $r->meta_key, $r->meta_value);
     });
     $wpda_query("SELECT option_id AS wpda_k, option_name, option_value FROM {$wpdb->options} WHERE option_name NOT LIKE '\\_transient\\_%' AND option_name NOT LIKE '\\_site\\_transient\\_%' AND ", 'option_id', ['option_value'], function ($r) use ($wpda_record) {

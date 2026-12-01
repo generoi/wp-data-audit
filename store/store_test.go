@@ -35,6 +35,33 @@ func TestDecisionsText(t *testing.T) {
 	}
 }
 
+// A pinned accept stores ID@Pin, replaces an unpinned accept of the same
+// value, and refuses a flag without a pin.
+func TestAcceptPinned(t *testing.T) {
+	s := Store{Root: t.TempDir()}
+	k := Key{Site: "site", Env: "production"}
+	err := s.SaveReport(k, audit.Report{Flags: []audit.Flag{
+		{ID: "content:b", Kind: audit.KindContent, Message: "iframe", Untrusted: "video.example", Pin: "p1"},
+		{ID: "user:1:a", Kind: audit.KindUser, Message: "account", Untrusted: "user 1"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Accept(k, []string{"content:b"}, "video", "me", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AcceptPinned(k, []string{"content:b"}, "old recipes only", "me"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Accepted(k)
+	if err != nil || !got["content:b@p1"] || got["content:b"] {
+		t.Fatalf("accepted %v %v", got, err)
+	}
+	if err := s.AcceptPinned(k, []string{"user:1:a"}, "x", "me"); err == nil {
+		t.Error("a user flag was accepted pinned")
+	}
+}
+
 // A stale plugin can be accepted everywhere (its ID is the same on every
 // site); a site's own plugin flag can't.
 func TestAcceptStalePluginEverywhere(t *testing.T) {
