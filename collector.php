@@ -503,9 +503,13 @@ empty($wpda_skip['retention']) && $wpda_each(function (int $blog) use ($wpdb, &$
         return;
     }
     $hpos = get_option('woocommerce_custom_orders_table_enabled') === 'yes' && $has("{$p}wc_orders");
+    // Orders a customer placed: an abandoned checkout draft or an auto-draft
+    // holds no one's details, and an install whose plugin is gone keeps a
+    // few of those in its tables.
+    $drafts = "('wc-checkout-draft', 'checkout-draft', 'auto-draft', 'draft')";
     $row = $hpos
-        ? $wpdb->get_row("SELECT COUNT(*) AS n, MIN(date_created_gmt) AS oldest FROM {$p}wc_orders WHERE type = 'shop_order'")
-        : $wpdb->get_row("SELECT COUNT(*) AS n, MIN(post_date_gmt) AS oldest FROM {$wpdb->posts} WHERE post_type = 'shop_order'");
+        ? $wpdb->get_row("SELECT COUNT(*) AS n, MIN(date_created_gmt) AS oldest FROM {$p}wc_orders WHERE type = 'shop_order' AND status NOT IN {$drafts}")
+        : $wpdb->get_row("SELECT COUNT(*) AS n, MIN(post_date_gmt) AS oldest FROM {$wpdb->posts} WHERE post_type = 'shop_order' AND post_status NOT IN {$drafts}");
     $settings = [];
     foreach (['delete_inactive_accounts', 'trash_pending_orders', 'trash_failed_orders', 'trash_cancelled_orders', 'anonymize_refunded_orders', 'anonymize_completed_orders'] as $k) {
         $v = get_option("woocommerce_{$k}");
