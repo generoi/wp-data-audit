@@ -465,6 +465,31 @@ func TestRetentionOrphanUploads(t *testing.T) {
 	}
 }
 
+// A form's tmp/ uploads of unfinished submissions aren't orphans: under 30
+// days they're a note (Gravity Forms deletes them on the form's next
+// submission), older ones their own flag, beside a real orphan's.
+func TestRetentionAbandonedTmpUploads(t *testing.T) {
+	s := site0()
+	s.Retention = RetentionFacts{
+		OrphanUploads: []OrphanUploads{
+			{Blog: 1, FormID: 3, Files: 2, Bytes: 6 << 20, Oldest: "2026-09-01", Tmp: true},
+			{Blog: 1, FormID: 4, Files: 1, Bytes: 1 << 20, Oldest: "2026-10-01"},
+		},
+		TmpPending: []TmpPending{{Blog: 1, Files: 1}},
+	}
+	r := judge(nil, s, Policy{}, nil)
+	got := kind(r, KindRetention)
+	if len(got) != 2 || !strings.HasPrefix(got[0].ID, "retention:abandoned-uploads:1:") ||
+		!strings.HasPrefix(got[0].Message, "2 Gravity Forms uploads of submissions never finished sit in a form's tmp/ folder (6 MB, the oldest from 2026-09-01)") ||
+		got[0].Untrusted != "blog 1: form 3: 2 files since 2026-09-01" ||
+		!strings.HasPrefix(got[1].ID, "retention:orphan-uploads:1:") || got[1].Untrusted != "blog 1: form 4: 1 files since 2026-10-01" {
+		t.Fatalf("tmp upload flags %+v", got)
+	}
+	if !strings.Contains(noteTexts(r), "1 Gravity Forms uploads of unfinished submissions (blog 1, a form's tmp/ folder) are under 30 days old") {
+		t.Fatalf("no note for the recent tmp uploads:\n%s", noteTexts(r))
+	}
+}
+
 func TestPublic(t *testing.T) {
 	w := &WebFacts{Base: "https://site.example", Sites: []PublicSite{
 		{Home: "https://site.example", Users: []string{"jane"}, AuthorSlug: "jane", XMLRPC: true, Listing: true,

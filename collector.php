@@ -369,7 +369,7 @@ $wpda_timed('plugins');
 // oldest order and the anonymise/delete settings. Counts and dates only.
 // Also every active form whose honeypot throws a caught submission away
 // instead of keeping it as spam: a real person caught by it is lost unseen.
-$wpda['retention'] = ['forms' => [], 'woo' => [], 'honeypot' => [], 'cleantalk_deletes' => [], 'state_lifespan' => [], 'orphan_uploads' => [], 'upload_hosts' => []];
+$wpda['retention'] = ['forms' => [], 'woo' => [], 'honeypot' => [], 'cleantalk_deletes' => [], 'state_lifespan' => [], 'orphan_uploads' => [], 'upload_hosts' => [], 'tmp_pending' => []];
 empty($wpda_skip['retention']) && $wpda_each(function (int $blog) use ($wpdb, &$wpda) {
     $has = fn (string $t) => (bool) $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($t)));
     $p = $wpdb->prefix;
@@ -429,28 +429,46 @@ empty($wpda_skip['retention']) && $wpda_each(function (int $blog) use ($wpdb, &$
             foreach ($hosts as $h => $n) {
                 $wpda['retention']['upload_hosts'][] = ['blog' => $blog, 'host' => $h, 'links' => $n, 'upload_host' => $uploadHost];
             }
+            // A form's tmp/ holds uploads of submissions never finished (a file
+            // picked, then swapped or abandoned): no entry ever references them.
+            // Gravity Forms deletes them, once past 2 days (30 with Save and
+            // Continue), only on that form's next submission; under 30 days
+            // they're counted, older ones are a form nobody submitted since.
             $cutoff = time() - 2 * DAY_IN_SECONDS;
+            $tmpCutoff = time() - 30 * DAY_IN_SECONDS;
+            $tmpPending = 0;
             foreach ((array) glob($root . '/*', GLOB_ONLYDIR) as $dir) {
                 if (!preg_match('/^(\d+)-[0-9a-f]{32}$/', basename($dir), $fm)) {
                     continue;
                 }
-                $files = 0; $bytes = 0; $oldest = 0;
+                $found = ['orphan' => [0, 0, 0], 'tmp' => [0, 0, 0]]; // files, bytes, oldest
                 $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS));
                 foreach ($it as $f) {
                     $name = $f->getFilename();
                     if (!$f->isFile() || $name === 'index.html' || $name === '.htaccess' || $f->getMTime() > $cutoff) {
                         continue;
                     }
-                    if (!empty($refs[ltrim(substr($f->getPathname(), strlen($root)), '/')])) {
+                    $tmp = str_starts_with(substr($f->getPathname(), strlen($dir)), '/tmp/');
+                    if ($tmp && $f->getMTime() > $tmpCutoff) {
+                        $tmpPending++;
                         continue;
                     }
-                    $files++;
-                    $bytes += $f->getSize();
-                    $oldest = $oldest === 0 ? $f->getMTime() : min($oldest, $f->getMTime());
+                    if (!$tmp && !empty($refs[ltrim(substr($f->getPathname(), strlen($root)), '/')])) {
+                        continue;
+                    }
+                    $k = $tmp ? 'tmp' : 'orphan';
+                    $found[$k][0]++;
+                    $found[$k][1] += $f->getSize();
+                    $found[$k][2] = $found[$k][2] === 0 ? $f->getMTime() : min($found[$k][2], $f->getMTime());
                 }
-                if ($files > 0) {
-                    $wpda['retention']['orphan_uploads'][] = ['blog' => $blog, 'form_id' => (int) $fm[1], 'files' => $files, 'bytes' => $bytes, 'oldest' => gmdate('Y-m-d', $oldest)];
+                foreach ($found as $k => [$files, $bytes, $oldest]) {
+                    if ($files > 0) {
+                        $wpda['retention']['orphan_uploads'][] = ['blog' => $blog, 'form_id' => (int) $fm[1], 'files' => $files, 'bytes' => $bytes, 'oldest' => gmdate('Y-m-d', $oldest), 'tmp' => $k === 'tmp'];
+                    }
                 }
+            }
+            if ($tmpPending > 0) {
+                $wpda['retention']['tmp_pending'][] = ['blog' => $blog, 'files' => $tmpPending];
             }
         }
         // CleanTalk deletes the Gravity Forms entries it judges spam unless
