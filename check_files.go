@@ -25,6 +25,11 @@ func (c *checker) files() {
 	uploads := f.Content + "/uploads/"
 	paths := slices.Sorted(maps.Keys(f.Files))
 	active, cached := c.activeFolders(""), map[string]int{}
+	// A server that refuses to run PHP in uploads makes these leftovers, not a
+	// way in: one review flag for them all, its ID covering every file.
+	w := c.in.Facts.Web
+	refused := w != nil && w.UploadsPHP != nil && w.UploadsPHP.Status == 403
+	var inert []string
 	for _, p := range paths {
 		if rest, ok := strings.CutPrefix(p, uploads); ok && !f.Silence[p] {
 			// An active plugin's compiled cache, in exactly its shape (WPML's
@@ -34,9 +39,26 @@ func (c *checker) files() {
 				continue
 			}
 			v := f.Files[p]
+			if refused {
+				inert = append(inert, rest)
+				continue
+			}
 			c.flag(Flag{ID: "upload-php:" + idPart(rest) + ":" + firstN(v, 16), Severity: Urgent, Kind: KindFile,
 				Message: "executable file under uploads", Untrusted: rest + " (sha256 " + v + ")"})
 		}
+	}
+	if len(inert) > 0 {
+		var sig []string
+		for _, rest := range inert {
+			sig = append(sig, rest+"="+f.Files[uploads+rest])
+		}
+		list := inert
+		if len(list) > 20 {
+			list = append(slices.Clone(list[:20]), fmt.Sprintf("… %d more", len(inert)-20))
+		}
+		c.flag(Flag{ID: "upload-php:" + short(sig...), Severity: Review, Kind: KindFile,
+			Message:   fmt.Sprintf("%d PHP files under uploads; the server refuses to run PHP there, so delete them if nothing needs them", len(inert)),
+			Untrusted: strings.Join(list, ", ")})
 	}
 	for _, pl := range slices.Sorted(maps.Keys(cached)) {
 		c.info("%d PHP files under uploads are %s's compiled cache, in its own shape: not flagged", cached[pl], pl)
@@ -296,6 +318,21 @@ func (c *checker) checksums(cs Checksums, repo *Repo) {
 	if len(notWPOrg) > 0 {
 		c.info("wordpress.org checksums not judged for plugins composer.lock doesn't install from wordpress.org: %s", strings.Join(slices.Sorted(maps.Keys(notWPOrg)), ", "))
 	}
+}
+
+// HasUploadsPHP reports whether the hasher found PHP under uploads that
+// isn't a silence file: then the probes ask whether the server runs it.
+func HasUploadsPHP(f *FileFacts) bool {
+	if f == nil {
+		return false
+	}
+	uploads := f.Content + "/uploads/"
+	for p := range f.Files {
+		if strings.HasPrefix(p, uploads) && !f.Silence[p] {
+			return true
+		}
+	}
+	return false
 }
 
 // stale: the checkout is at another commit than production, so it says

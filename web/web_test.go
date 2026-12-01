@@ -55,6 +55,34 @@ func TestProbeFiles(t *testing.T) {
 	}
 }
 
+// Whether PHP runs in uploads is asked with a file that doesn't exist, and
+// only when asked for.
+func TestProbeUploadsPHP(t *testing.T) {
+	var mu sync.Mutex
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, r.Method+" "+r.URL.Path)
+		mu.Unlock()
+		if strings.HasPrefix(r.URL.Path, "/app/uploads/") && strings.HasSuffix(r.URL.Path, ".php") {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	w := Probe(context.Background(), nil, Target{Home: srv.URL, Content: "web/app"}, Options{UploadsPHP: true})
+	if w.UploadsPHP == nil || w.UploadsPHP.Status != 403 {
+		t.Fatalf("uploads PHP %+v", w.UploadsPHP)
+	}
+	if got := strings.Join(asked, "\n"); got != "HEAD /app/uploads/"+uploadsProbe {
+		t.Fatalf("asked %q", got)
+	}
+	if w := Probe(context.Background(), nil, Target{Home: srv.URL, Content: "web/app"}, Options{}); w.UploadsPHP != nil {
+		t.Fatalf("asked without UploadsPHP: %+v", w.UploadsPHP)
+	}
+}
+
 // A file is only ever asked for its headers: HEAD, or a one-byte GET where
 // HEAD isn't allowed, and nothing of a body read when the server ignores the
 // Range and sends the whole file.

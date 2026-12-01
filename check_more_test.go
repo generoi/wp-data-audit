@@ -2,6 +2,8 @@ package audit
 
 import (
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -60,6 +62,19 @@ func TestPlugins(t *testing.T) {
 		t.Errorf("declared inactive: %v\n%s", onlyKind(r, KindPlugin), noteTexts(r))
 	}
 	in.Repo = nil
+	// On a multisite, one site's switches are counted; the network's still flag.
+	ms := site0()
+	ms.Multisite = true
+	ms.InstalledPlugins = []string{"akismet", "woocommerce", "network-only"}
+	ms.ActivePlugins = map[string][]string{"1": {"woocommerce/woocommerce.php"}, "network": {"network-only/n.php"}}
+	r = Check(Input{Facts: Facts{At: now, Site: ms}, Prev: &Baseline{Plugins: map[string][]string{"1": {"akismet/akismet.php"}, "network": {}}}}).Report
+	got = onlyKind(r, KindPlugin)
+	if _, ok := got["plugin-activated:network:network-only"]; !ok || got["plugin-activated:1:woocommerce"] != "" || got["plugin-deactivated:1:akismet"] != "" {
+		t.Errorf("multisite plugin flags %v", slices.Sorted(maps.Keys(got)))
+	}
+	if !strings.Contains(noteTexts(r), "2 plugins switched on or off on single network sites") {
+		t.Errorf("notes: %s", noteTexts(r))
+	}
 	// A baseline from before plugins were collected: nothing is "new" against it.
 	in.Prev = &Baseline{}
 	for id := range onlyKind(Check(in).Report, KindPlugin) {
@@ -101,6 +116,14 @@ func TestSensitiveAndCron(t *testing.T) {
 	next := Check(Input{Facts: Facts{At: now, Site: s}, Prev: r.Baseline, Policy: Policy{Pending: ids(r.Report)}})
 	if ids(next.Report)["cron:1:evil_hook"] == "" {
 		t.Error("an unaccepted new hook went quiet once it was in the baseline")
+	}
+	// A hook the site's own code names (a package's constant) is only counted.
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "vendor", "acme", "tags"), 0o755)
+	os.WriteFile(filepath.Join(dir, "vendor", "acme", "tags", "Prune.php"), []byte("<?php const HOOK = 'evil_hook';"), 0o644)
+	r = Check(Input{Facts: Facts{At: now, Site: s}, Prev: prev, Repo: &Repo{Dir: dir}})
+	if ids(r.Report)["cron:1:evil_hook"] != "" || !strings.Contains(noteTexts(r.Report), "1 new scheduled hooks are named in the site's own code") {
+		t.Errorf("a hook the code names was flagged: %v %s", ids(r.Report), noteTexts(r.Report))
 	}
 }
 

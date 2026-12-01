@@ -365,6 +365,10 @@ type WebFacts struct {
 	Files    map[string]Answer  `json:"files"`    // a candidate's path → its URL's answer
 	Listings map[string]Listing `json:"listings"` // a candidate's folder → whether it's listed
 	Sites    []PublicSite       `json:"sites"`
+	// UploadsPHP is the answer for a .php under uploads that doesn't exist,
+	// asked when PHP files are there: 403 means the server refuses to run PHP
+	// in uploads. Nil when not asked.
+	UploadsPHP *Answer `json:"uploads_php,omitempty"`
 }
 
 // Answer is a URL's HTTP status (0 with Err when the request failed) and

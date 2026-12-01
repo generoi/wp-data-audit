@@ -1,6 +1,8 @@
 package audit
 
 import (
+	"archive/zip"
+	"bytes"
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
@@ -10,6 +12,7 @@ import (
 	"hash"
 	"io"
 	"io/fs"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -93,6 +96,10 @@ type Repo struct {
 	// GitHub repo, by folder ("web/app/plugins/x"): composer.lock's ref of
 	// each, for a file the checkout's install doesn't match (AtLock).
 	Sources map[string]Source
+	// WPOrgZips are the unpatched plugins and mu-plugins it installs from a
+	// wordpress.org zip, by folder: composer.lock's dist URL, for a file the
+	// checkout's install doesn't match (AtLock).
+	WPOrgZips map[string]string
 	// Packages are the plugins it installs from a Composer package other
 	// than wordpress.org's, by folder: where composer.lock's version is on
 	// GitHub (Repo "" when it isn't), for checksums when there's no install.
@@ -148,10 +155,11 @@ var fileAtRef = func(repo, ref, path string) ([]byte, error) {
 		"repos/"+repo+"/contents/"+strings.Join(segs, "/")+"?ref="+url.QueryEscape(ref)).Output()
 }
 
-// AtLock reports whether p, a file of one of the Sources, has sha256 sum at
-// its package's composer.lock ref. The checkout's install can be a copy that
-// was edited by hand (worktrees clone it from the main checkout, and Composer
-// doesn't reinstall a version it already has); the ref is what deploys ship.
+// AtLock reports whether p, a file of one of the Sources or WPOrgZips, has
+// sha256 sum at its package's composer.lock ref or zip. The checkout's install
+// can be a copy that was edited by hand (worktrees clone it from the main
+// checkout, a formatter run over web/app reformats it, and Composer doesn't
+// reinstall a version it already has); the lock is what deploys ship.
 func (r *Repo) AtLock(p, sum string) bool {
 	if r == nil {
 		return false
@@ -168,7 +176,85 @@ func (r *Repo) AtLock(p, sum string) bool {
 		got := sha256.Sum256(b)
 		return hex.EncodeToString(got[:]) == sum
 	}
+	for dir, u := range r.WPOrgZips {
+		rest, ok := strings.CutPrefix(p, dir+"/")
+		if !ok {
+			continue
+		}
+		files, err := zipFiles(u)
+		return err == nil && files[rest] == sum
+	}
 	return false
+}
+
+// wporgDist matches a wordpress.org plugin zip as a package's dist.
+var wporgDist = regexp.MustCompile(`^https://downloads\.wordpress\.org/plugin/[A-Za-z0-9._-]+\.zip$`)
+
+// zipCache keeps zipFiles' answers, one download per zip and run.
+var zipCache = struct {
+	sync.Mutex
+	m map[string]zipResult
+}{m: map[string]zipResult{}}
+
+type zipResult struct {
+	files map[string]string
+	err   error
+}
+
+// zipFiles is the sha256 of each file in a wordpress.org plugin zip, by path
+// in the plugin's folder (below the zip's top folder, as Composer extracts it).
+var zipFiles = func(u string) (map[string]string, error) {
+	zipCache.Lock()
+	defer zipCache.Unlock()
+	if r, ok := zipCache.m[u]; ok {
+		return r.files, r.err
+	}
+	files, err := fetchZip(u)
+	zipCache.m[u] = zipResult{files, err}
+	return files, err
+}
+
+func fetchZip(u string) (map[string]string, error) {
+	req, err := http.NewRequest(http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "wp-data-audit")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("download: %s", resp.Status)
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 256<<20))
+	if err != nil {
+		return nil, err
+	}
+	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		return nil, err
+	}
+	files := map[string]string{}
+	for _, f := range zr.File {
+		_, rel, ok := strings.Cut(f.Name, "/")
+		if !ok || rel == "" || !f.Mode().IsRegular() {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return nil, err
+		}
+		h := sha256.New()
+		_, err = io.Copy(h, rc)
+		rc.Close()
+		if err != nil {
+			return nil, err
+		}
+		files[rel] = hex.EncodeToString(h.Sum(nil))
+	}
+	return files, nil
 }
 
 // githubRepo matches a git URL on github.com; its group is "owner/name".
@@ -215,6 +301,45 @@ func (r *Repo) Has(p string) bool {
 	}
 	_, err := os.Stat(filepath.Join(r.Dir, filepath.FromSlash(p)))
 	return err == nil
+}
+
+// Mentions are the names among names that a PHP file of the checkout's
+// install quotes ('name' or "name"): a scheduled hook its own code (a plugin,
+// a package, the theme) schedules. Uploads, node_modules and .git are skipped.
+func (r *Repo) Mentions(names []string) map[string]bool {
+	out := map[string]bool{}
+	if r == nil || r.Dir == "" || len(names) == 0 {
+		return out
+	}
+	filepath.WalkDir(r.Dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			switch d.Name() {
+			case "uploads", "node_modules", ".git":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(p, ".php") {
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return nil
+		}
+		for _, n := range names {
+			if !out[n] && (bytes.Contains(b, []byte("'"+n+"'")) || bytes.Contains(b, []byte(`"`+n+`"`))) {
+				out[n] = true
+			}
+		}
+		if len(out) == len(names) {
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return out
 }
 
 // publicUpload reports whether rest, a path below uploads, is one of the
@@ -316,6 +441,7 @@ func ReadRepo(dir string) (*Repo, error) {
 	where := map[string]map[string]bool{"plugins": exp.Plugins, "mu-plugins": exp.MuPlugins}
 	types := map[string]string{}
 	sources := map[string]Source{} // by package name, until the patched ones are known
+	zips := map[string]string{}
 	folders := map[string]string{}
 	for _, p := range lock.Packages { // packages-dev aren't installed on production
 		types[p.Name] = p.Type
@@ -334,6 +460,10 @@ func ReadRepo(dir string) (*Repo, error) {
 			}
 			if m := githubRepo.FindStringSubmatch(p.Source.URL); m != nil && p.Source.Type == "git" && p.Source.Reference != "" {
 				sources[p.Name] = Source{Repo: m[1], Ref: p.Source.Reference}
+				folders[p.Name] = ContentDir + "/" + sub + "/" + name
+			}
+			if wporg && p.Dist.Type == "zip" && wporgDist.MatchString(p.Dist.URL) {
+				zips[p.Name] = p.Dist.URL
 				folders[p.Name] = ContentDir + "/" + sub + "/" + name
 			}
 		}
@@ -390,6 +520,12 @@ func ReadRepo(dir string) (*Repo, error) {
 	for name, s := range sources {
 		if !patched[name] { // the ref doesn't have the patch the install does
 			exp.Sources[folders[name]] = s
+		}
+	}
+	exp.WPOrgZips = map[string]string{}
+	for name, u := range zips {
+		if !patched[name] {
+			exp.WPOrgZips[folders[name]] = u
 		}
 	}
 

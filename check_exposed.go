@@ -68,6 +68,9 @@ var (
 		"participant", "registration", "ilmoittautu", "anmälning", "anmalning", "userlist",
 	}
 	personalWords = map[string]bool{"cv": true, "users": true, "orders": true, "emails": true, "personal": true}
+
+	// toolingRE are a repo's code-checker configs: settings, never people's data.
+	toolingRE = regexp.MustCompile(`(?i)^\.?(phpcs|phpunit|phpstan|psalm)\.xml(\.dist)?$`)
 )
 
 // personal: the file name has a word suggesting people's data.
@@ -113,7 +116,7 @@ func Candidates(f *FileFacts, repo *Repo, site *SiteFacts) (out []Candidate, not
 	if repo != nil && !compare && repo.TrackedAt != "" && (!stale(f, repo) || strings.HasPrefix(repo.TrackedAt, f.Revision)) {
 		tracked = repo.Tracked
 	}
-	var media, forms, unchecked, declared, jsons int
+	var media, forms, unchecked, declared, jsons, tooling int
 	var oldestForm int64
 	for _, d := range f.Data {
 		p, name := d.Path, path.Base(d.Path)
@@ -158,6 +161,9 @@ func Candidates(f *FileFacts, repo *Repo, site *SiteFacts) (out []Candidate, not
 		case t == "document" && strings.HasSuffix(strings.ToLower(name), ".json") && !personal(name):
 			jsons++ // plugins' own data and caches; an export with a telling name still counts
 			continue
+		case t == "document" && toolingRE.MatchString(name):
+			tooling++
+			continue
 		case isMedia:
 			why = "a media library upload whose name suggests people's data"
 		case personal(name):
@@ -188,6 +194,7 @@ func Candidates(f *FileFacts, repo *Repo, site *SiteFacts) (out []Candidate, not
 		{media, "%d documents in the media library not checked: uploaded on purpose, no name suggests people's data"},
 		{declared, "%d files under uploads the repo's data-audit.json declares public not checked"},
 		{jsons, "%d JSON files under uploads not checked: plugins' own data, no name suggests people's data"},
+		{tooling, "%d code-checker configs (phpcs.xml, phpunit.xml and the like) not checked: settings, not people's data"},
 		{unchecked, "%d data files in plugins, themes and core not checked: no install of the deployed commit to tell the release's own from added ones"},
 	} {
 		if n.count > 0 {

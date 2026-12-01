@@ -183,13 +183,16 @@ func (c *checker) sensitive(net *clientNetwork) int {
 // until accepted. Backdoors often schedule themselves to come back. A hook
 // with the prefix of a plugin active on that site is the plugin's own (an
 // update adds them), so it's only counted, and so is one a core function
-// handles (a WordPress update adds those).
+// handles (a WordPress update adds those) and one the site's own code names
+// (Repo.Mentions: a deploy that adds a plugin or package adds its hooks).
 func (c *checker) cron() {
 	prev := c.in.Prev
 	if prev == nil || prev.Cron == nil {
 		return
 	}
-	plugins, core := 0, 0
+	type hit struct{ blog, hook, id string }
+	var news []hit
+	plugins, core, coded := 0, 0, 0
 	for _, blog := range slices.Sorted(maps.Keys(c.in.Facts.Site.Cron)) {
 		was, ok := prev.Cron[blog]
 		active := c.activeFolders(blog)
@@ -206,14 +209,29 @@ func (c *checker) cron() {
 				plugins++
 				continue
 			}
-			c.flag(Flag{ID: id, Severity: Review, Kind: KindCron,
-				Message: "scheduled hook new since the last audit", Untrusted: hook + " (site " + blog + ")"})
+			news = append(news, hit{blog, hook, id})
 		}
+	}
+	var names []string
+	for _, h := range news {
+		names = append(names, h.hook)
+	}
+	ours := c.in.Repo.Mentions(names)
+	for _, h := range news {
+		if ours[h.hook] {
+			coded++
+			continue
+		}
+		c.flag(Flag{ID: h.id, Severity: Review, Kind: KindCron,
+			Message: "scheduled hook new since the last audit", Untrusted: h.hook + " (site " + h.blog + ")"})
 	}
 	if plugins > 0 {
 		c.info("%d new scheduled hooks belong to active plugins (by their prefix, such as Yoast's wpseo_): not flagged", plugins)
 	}
 	if core > 0 {
 		c.info("%d new scheduled hooks are handled by WordPress core functions: not flagged", core)
+	}
+	if coded > 0 {
+		c.info("%d new scheduled hooks are named in the site's own code (its plugins, packages or theme): not flagged", coded)
 	}
 }
