@@ -301,6 +301,7 @@ func (c *checker) checksums(cs Checksums, repo *Repo) {
 	// checksums there: one from another package (premium, the vendor's own
 	// build of a free plugin) shares the slug, not the files.
 	notWPOrg := map[string]bool{}
+	var missing []string
 	for _, p := range cs.Plugins {
 		if !slices.Contains(repo.WPOrgPlugins, p.Plugin) {
 			notWPOrg[p.Plugin] = true
@@ -309,8 +310,18 @@ func (c *checker) checksums(cs Checksums, repo *Repo) {
 		if repo.PatchedPlugins[p.Plugin] {
 			continue
 		}
+		// A file the release has and the site doesn't is no tampering (a
+		// package that leaves its composer.json out, say): a note, as packages
+		// does for GitHub archives.
+		if p.Message == "File is missing" {
+			missing = append(missing, p.Plugin+"/"+p.File)
+			continue
+		}
 		c.flag(Flag{ID: "plugin-checksum:" + idPart(p.Plugin) + ":" + idPart(p.File), Severity: Urgent, Kind: KindChecksum,
 			Message: "plugin file fails its wordpress.org checksum", Untrusted: p.Plugin + "/" + p.File + ": " + p.Message})
+	}
+	if len(missing) > 0 {
+		c.info("%d plugin file(s) of their wordpress.org release aren't on the site (%s)", len(missing), strings.Join(missing[:min(len(missing), 3)], ", "))
 	}
 	if n := cs.PluginsSkipped; n > 0 {
 		c.info("%d plugin(s) have no wordpress.org checksums (premium or custom), so their files weren't verified", n)
