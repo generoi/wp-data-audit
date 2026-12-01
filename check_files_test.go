@@ -38,7 +38,8 @@ func TestUploadsAndUndeployed(t *testing.T) {
 		Core: []string{"Warning: File doesn't verify against checksum: wp-includes/x.php", "Error: Couldn't get checksums from WordPress.org."},
 		// wordpress-seo shares its slug with wordpress.org but is installed
 		// from the vendor's own Composer package: not judged by those sums.
-		Plugins: []PluginChecksum{{Plugin: "akismet", File: "a.php"}, {Plugin: "patched", File: "b.php"}, {Plugin: "wordpress-seo", File: "composer.json"}}, PluginsSkipped: 2,
+		Plugins: []PluginChecksum{{Plugin: "akismet", File: "a.php"}, {Plugin: "akismet", File: "composer.json", Message: "File is missing"},
+			{Plugin: "patched", File: "b.php"}, {Plugin: "wordpress-seo", File: "composer.json"}}, PluginsSkipped: 2,
 	}
 	repo.PatchedPlugins = map[string]bool{"patched": true}
 	r := Check(Input{Facts: Facts{At: now, Site: s, Files: f}, Repo: repo}).Report
@@ -48,7 +49,7 @@ func TestUploadsAndUndeployed(t *testing.T) {
 			t.Errorf("%s: %q", id, got[id])
 		}
 	}
-	if len(kind(r, KindChecksum)) != 2 { // one core file, one plugin file; the fetch error is a note
+	if len(kind(r, KindChecksum)) != 2 { // one core file, one plugin file; the fetch error and the missing file are notes
 		t.Errorf("checksum flags %v", kind(r, KindChecksum))
 	}
 	for id := range got {
@@ -56,7 +57,7 @@ func TestUploadsAndUndeployed(t *testing.T) {
 			t.Errorf("unexpected flag %s", id)
 		}
 	}
-	if n := noteTexts(r); !strings.Contains(n, "Couldn't get checksums") || !strings.Contains(n, "2 plugin(s)") || !strings.Contains(n, "install from wordpress.org: wordpress-seo") {
+	if n := noteTexts(r); !strings.Contains(n, "Couldn't get checksums") || !strings.Contains(n, "2 plugin(s)") || !strings.Contains(n, "install from wordpress.org: wordpress-seo") || !strings.Contains(n, "aren't on the site (akismet/composer.json)") {
 		t.Errorf("notes %s", n)
 	}
 	if !HasUploadsPHP(f) {
