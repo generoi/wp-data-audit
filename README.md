@@ -168,7 +168,13 @@ plugin folders; `login_countries` keys are WordPress user ids (the number in a
 the site), each with the ISO codes that account may log in from, on top of
 the allowed ones. Another account from that country is still flagged.
 `necessary_cookies` maps a cookie name, or a prefix ending in `*`, to why it's
-needed before consent:
+needed before consent. `client_manages_network_sites` is for a multisite whose
+client creates, renames and staffs the network's sites themselves: a site the
+last audit didn't have brings no option flags, a `home` or `siteurl` moving
+between domains the network already used and an `admin_email` moving to one of
+them (or to `client_domains`) aren't flagged, and neither is a super admin
+gaining or losing a site's role. A URL moved to any other domain and a new
+privileged account still are:
 
 ```json
 {
@@ -177,7 +183,8 @@ needed before consent:
   "public_uploads": ["models/product-3d", "price-list.pdf"],
   "inactive_plugins": ["library-plugin"],
   "login_countries": { "12": ["PK"] },
-  "necessary_cookies": { "pll_language": "Polylang's language choice" }
+  "necessary_cookies": { "pll_language": "Polylang's language choice" },
+  "client_manages_network_sites": true
 }
 ```
 

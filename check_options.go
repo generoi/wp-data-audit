@@ -3,8 +3,12 @@ package audit
 import (
 	"cmp"
 	"maps"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 // options: a watched option (siteurl, home, admin_email, per site) changed
@@ -21,10 +25,16 @@ func (c *checker) options() {
 			keys = append(keys, k)
 		}
 	}
+	net := c.clientNetwork()
+	managed := 0
 	for _, k := range keys {
 		was, now := prev.Options[k], cur[k]
 		id := "option:" + idPart(k) + ":" + short(now)
 		if was == now && c.p.Pending[id] == "" {
+			continue
+		}
+		if net.expected(k, was, now) {
+			managed++
 			continue
 		}
 		msg := "site option changed since the last audit"
@@ -33,20 +43,107 @@ func (c *checker) options() {
 		}
 		c.flag(Flag{ID: id, Severity: Urgent, Kind: KindOption, Message: msg, Untrusted: k + ": " + was + " -> " + now})
 	}
-	c.sensitive()
+	managed += c.sensitive(net)
+	if managed > 0 {
+		c.info("%d option changes on network sites the client manages (a new site's, or a URL moved within the network's domains): not flagged", managed)
+	}
 	c.cron()
+}
+
+// clientNetwork is what a multisite whose repo sets
+// client_manages_network_sites knew at the last audit: its sites and their
+// domains. Nil otherwise, and then nothing is expected.
+type clientNetwork struct {
+	blogs, domains, emails map[string]bool
+}
+
+func (c *checker) clientNetwork() *clientNetwork {
+	s, prev := c.in.Facts.Site, c.in.Prev
+	if c.in.Repo == nil || !c.in.Repo.ClientManagesNetworkSites || s == nil || !s.Multisite || prev == nil {
+		return nil
+	}
+	n := &clientNetwork{blogs: map[string]bool{}, domains: map[string]bool{}, emails: map[string]bool{}}
+	for k, v := range prev.Options {
+		n.blogs[blogOf(k)] = true
+		if k == "home" || strings.HasSuffix(k, ":home") {
+			if d := registrable(v); d != "" {
+				n.domains[d] = true
+				n.emails[d] = true
+			}
+		}
+	}
+	for _, d := range c.in.Repo.ClientDomains {
+		n.emails[strings.ToLower(d)] = true
+	}
+	return n
+}
+
+// expected: the change is the client's own network work. Every option of a
+// site the last audit didn't have; on a known site, home and siteurl moving
+// between domains the network already used, and admin_email moving to one of
+// those or the repo's client domains. A URL moved anywhere else still flags.
+func (n *clientNetwork) expected(key, was, now string) bool {
+	if n == nil {
+		return false
+	}
+	if !n.blogs[blogOf(key)] {
+		return true
+	}
+	switch name := optionName(key); name {
+	case "home", "siteurl":
+		return n.domains[registrable(was)] && n.domains[registrable(now)]
+	case "admin_email":
+		return domainIn(now, slices.Collect(maps.Keys(n.emails)))
+	}
+	return false
+}
+
+// blogOf is the blog tag of a blog-tagged key ("16:home" → "16"), "" for the
+// main site's untagged ones.
+func blogOf(key string) string {
+	if b, _, ok := strings.Cut(key, ":"); ok {
+		if _, err := strconv.Atoi(b); err == nil {
+			return b
+		}
+	}
+	return ""
+}
+
+// optionName is a key without its blog tag.
+func optionName(key string) string {
+	if blogOf(key) == "" {
+		return key
+	}
+	_, n, _ := strings.Cut(key, ":")
+	return n
+}
+
+// registrable is a URL's registrable domain (https://www.client.example/wp →
+// client.example), "" when it has none.
+func registrable(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		return ""
+	}
+	d, err := publicsuffix.EffectiveTLDPlusOne(strings.ToLower(u.Hostname()))
+	if err != nil {
+		return ""
+	}
+	return d
 }
 
 // sensitive: a sensitive option (theme, upload paths, role definitions, a
 // payment gateway's or SMTP plugin's settings) whose value changed since the
 // last audit. Only hashes are compared: the values are never collected.
 // Role definitions and payment settings are urgent: a skimmer or a role
-// handed every capability starts there.
-func (c *checker) sensitive() {
+// handed every capability starts there. On a network the client manages, a
+// new site's are counted, not flagged: the count is returned.
+func (c *checker) sensitive(net *clientNetwork) int {
 	prev := c.in.Prev
 	if prev == nil || prev.Sensitive == nil {
-		return
+		return 0
 	}
+	managed := 0
 	cur := c.in.Facts.Site.Sensitive
 	keys := slices.Sorted(maps.Keys(cur))
 	for k := range prev.Sensitive {
@@ -58,6 +155,10 @@ func (c *checker) sensitive() {
 		was, now := prev.Sensitive[k], cur[k]
 		id := "sensitive:" + idPart(k) + ":" + cmp.Or(now, "gone")
 		if was == now && c.p.Pending[id] == "" {
+			continue
+		}
+		if net != nil && !net.blogs[blogOf(k)] {
+			managed++
 			continue
 		}
 		what := "changed"
@@ -75,6 +176,7 @@ func (c *checker) sensitive() {
 		c.flag(Flag{ID: id, Severity: sev(urgent), Kind: KindOption,
 			Message: "sensitive option " + what + " since the last audit (its value isn't collected: look at it in the site)", Untrusted: k})
 	}
+	return managed
 }
 
 // cron: a scheduled hook on a site that the last audit didn't see, flagged

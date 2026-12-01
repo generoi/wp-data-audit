@@ -468,7 +468,7 @@ func TestReadRepo(t *testing.T) {
 		"web/app/plugins/{$name}/":["type:wordpress-plugin"]},
 		"dropin-paths":{"web/app/":["package:wp-plugin/cache:wp-cache-phase1.php"],"web/app/mu-plugins":["package:vendor/cli:plugin/login-server.php"]},
 		"patches":{"wp-plugin/fixed":{},"roots/wordpress-no-content":{},"acme/patched-fork":{}}}}`)
-	write("data-audit.json", `{"public_roles":{"members.example":["subscriber"]},"client_domains":["client.example"],"inactive_plugins":["library"]}`)
+	write("data-audit.json", `{"public_roles":{"members.example":["subscriber"]},"client_domains":["client.example"],"inactive_plugins":["library"],"client_manages_network_sites":true}`)
 	write("composer.lock", `{"packages":[
 		{"name":"wp-plugin/fixed","type":"wordpress-plugin"},
 		{"name":"wp-plugin/moved","type":"wordpress-plugin"},
@@ -535,8 +535,8 @@ func TestReadRepo(t *testing.T) {
 	if !repo.PatchedCore {
 		t.Error("core patch not seen")
 	}
-	if got := repo.PublicRoles["members.example"]; len(got) != 1 || got[0] != "subscriber" || len(repo.ClientDomains) != 1 || !slices.Equal(repo.InactivePlugins, []string{"library"}) {
-		t.Errorf("data-audit settings: %v %v %v", repo.PublicRoles, repo.ClientDomains, repo.InactivePlugins)
+	if got := repo.PublicRoles["members.example"]; len(got) != 1 || got[0] != "subscriber" || len(repo.ClientDomains) != 1 || !slices.Equal(repo.InactivePlugins, []string{"library"}) || !repo.ClientManagesNetworkSites {
+		t.Errorf("data-audit settings: %v %v %v %v", repo.PublicRoles, repo.ClientDomains, repo.InactivePlugins, repo.ClientManagesNetworkSites)
 	}
 	sum := sha256.Sum256([]byte("<?php // a")) // hashed like hasher.sh's sha256sum
 	if got := repo.Local["vendor/acme/lib/A.php"]; got != hex.EncodeToString(sum[:]) {
