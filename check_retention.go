@@ -128,19 +128,26 @@ func (c *checker) retention() {
 	}
 	// Upload files no entry references, one flag per site: the entries were
 	// deleted but Gravity Forms left their files, so personal data outlives
-	// the retention the form promises.
-	orphans := map[int][]OrphanUploads{}
-	var orphanBlogs []int
-	for _, o := range r.OrphanUploads {
-		if orphans[o.Blog] == nil {
-			orphanBlogs = append(orphanBlogs, o.Blog)
-		}
-		orphans[o.Blog] = append(orphans[o.Blog], o)
+	// the retention the form promises. A form's tmp/ files are another flag:
+	// uploads of submissions never finished, over 30 days old, which Gravity
+	// Forms deletes only when that form is next submitted.
+	type orphanKey struct {
+		blog int
+		tmp  bool
 	}
-	for _, b := range orphanBlogs {
+	orphans := map[orphanKey][]OrphanUploads{}
+	var orphanKeys []orphanKey
+	for _, o := range r.OrphanUploads {
+		k := orphanKey{o.Blog, o.Tmp}
+		if orphans[k] == nil {
+			orphanKeys = append(orphanKeys, k)
+		}
+		orphans[k] = append(orphans[k], o)
+	}
+	for _, k := range orphanKeys {
 		var ids, list []string
 		files, bytes, oldest := 0, int64(0), ""
-		for _, o := range orphans[b] {
+		for _, o := range orphans[k] {
 			ids = append(ids, fmt.Sprint(o.FormID))
 			list = append(list, fmt.Sprintf("form %d: %d files since %s", o.FormID, o.Files, o.Oldest))
 			files += o.Files
@@ -149,10 +156,16 @@ func (c *checker) retention() {
 				oldest = o.Oldest
 			}
 		}
-		c.flag(Flag{ID: fmt.Sprintf("retention:orphan-uploads:%d:%s", b, short(ids...)), Severity: Review, Kind: KindRetention,
-			Message: fmt.Sprintf("%d Gravity Forms upload files belong to no entry (%.0f MB, the oldest from %s), so they outlived their entries: delete them, and check the upload host flag if there is one",
-				files, float64(bytes)/1048576, oldest),
-			Untrusted: fmt.Sprintf("blog %d: %s", b, strings.Join(list, "; "))})
+		id, msg := "retention:orphan-uploads:%d:%s", "%d Gravity Forms upload files belong to no entry (%.0f MB, the oldest from %s), so they outlived their entries: delete them, and check the upload host flag if there is one"
+		if k.tmp {
+			id, msg = "retention:abandoned-uploads:%d:%s", "%d Gravity Forms uploads of submissions never finished sit in a form's tmp/ folder (%.0f MB, the oldest from %s): Gravity Forms deletes them only when that form is next submitted, and nobody has since; delete them"
+		}
+		c.flag(Flag{ID: fmt.Sprintf(id, k.blog, short(ids...)), Severity: Review, Kind: KindRetention,
+			Message:   fmt.Sprintf(msg, files, float64(bytes)/1048576, oldest),
+			Untrusted: fmt.Sprintf("blog %d: %s", k.blog, strings.Join(list, "; "))})
+	}
+	for _, t := range r.TmpPending {
+		c.info("%d Gravity Forms uploads of unfinished submissions (blog %d, a form's tmp/ folder) are under 30 days old: Gravity Forms deletes them on that form's next submission, so not flagged", t.Files, t.Blog)
 	}
 	// Upload links on another host than the uploads URL, one flag per site
 	// and host: Gravity Forms won't delete those files with their entry.

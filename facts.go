@@ -259,15 +259,28 @@ type RetentionFacts struct {
 	// the uploads URL, whose files Gravity Forms won't delete with the entry.
 	OrphanUploads []OrphanUploads `json:"orphan_uploads"`
 	UploadHosts   []UploadHost    `json:"upload_hosts"`
+	// TmpPending are, per blog, the uploads of unfinished submissions in the
+	// forms' tmp/ folders under 30 days old, which Gravity Forms deletes on
+	// the form's next submission.
+	TmpPending []TmpPending `json:"tmp_pending"`
 }
 
-// OrphanUploads is one form's upload files that no entry references.
+// OrphanUploads is one form's upload files that no entry references; Tmp,
+// its tmp/ files over 30 days old: uploads of submissions never finished, on
+// a form nobody has submitted since.
 type OrphanUploads struct {
 	Blog   int    `json:"blog"`
 	FormID int    `json:"form_id"`
 	Files  int    `json:"files"`
 	Bytes  int64  `json:"bytes"`
 	Oldest string `json:"oldest"`
+	Tmp    bool   `json:"tmp,omitempty"`
+}
+
+// TmpPending is one blog's count of recent unfinished-submission uploads.
+type TmpPending struct {
+	Blog  int `json:"blog"`
+	Files int `json:"files"`
 }
 
 // UploadHost is a host other than the uploads URL's that entries' upload
