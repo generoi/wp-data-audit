@@ -87,6 +87,10 @@ It flags:
   Gravity Forms' debug logs are one review flag per folder, served or not
   (logging on, or old logs left); their random file names keep a served one
   from urgent, and a log without that token is judged like any other file.
+  While WP All Import is active, the feed copies its URL imports download
+  (`wpallimport/uploads/<folder>/<unix time>.xml`) are one review flag per
+  site, kept by the next run's new file; uploaded import files are judged
+  as usual.
   Media library uploads, Gravity Forms entry uploads (not its `export/`),
   plugin JSON, code-checker configs (`phpcs.xml`, `phpunit.xml`, …), the
   exact files an active plugin serves on purpose (Complianz's assets and

@@ -68,6 +68,12 @@ var (
 	// not urgent; one without it is judged like any other file.
 	gfLogRE = regexp.MustCompile(`^(sites/\d+/)?gravity_forms/logs/[a-z0-9_-]+_[0-9a-f]{40}(_\d{14})?\.txt$`)
 
+	// WP All Import's copies of a URL import's feed: each run downloads it to
+	// wpallimport/uploads/<new random folder>/<unix time>.xml (or .csv, and a
+	// .tmp pair while it converts). An uploaded import file keeps its own
+	// name, so it isn't matched and is judged like any other file.
+	wpaiFeedRE = regexp.MustCompile(`^(sites/\d+/)?wpallimport/uploads/[0-9a-f]{32}/\d{9,}(\.tmp_?)?\.(xml|csv|json|txt)$`)
+
 	// Words in a file name that suggest people's data, in English, Finnish
 	// and Swedish: a word starting with one of personalStems, or one of
 	// personalWords. Whole words only, so "User Guide", a surname like Hauser
@@ -236,6 +242,7 @@ func (c *checker) exposed() {
 	linked := 0
 	folders := map[string][]Candidate{}
 	gfLogs := map[string][]Candidate{}
+	wpaiFeeds := map[string][]Candidate{}
 	for _, cd := range cands {
 		if p := c.uploadsOwner(cd.Path, uploads); p != "" && (cd.Type == "document" || cd.Type == "archive") {
 			owned[p]++
@@ -244,6 +251,17 @@ func (c *checker) exposed() {
 		if rest, ok := strings.CutPrefix(cd.Path, uploads); ok && gfLogRE.MatchString(rest) {
 			gfLogs[path.Dir(cd.Path)] = append(gfLogs[path.Dir(cd.Path)], cd)
 			continue
+		}
+		if rest, ok := strings.CutPrefix(cd.Path, uploads); ok && wpaiFeedRE.MatchString(rest) {
+			blog, prefix := "1", ""
+			if m := blogRE.FindStringSubmatch(rest); m != nil {
+				blog, prefix = m[1], m[0]
+			}
+			if active := c.activeFolders(blog); active["wp-all-import-pro"] || active["wp-all-import"] {
+				k := uploads + prefix + "wpallimport/uploads"
+				wpaiFeeds[k] = append(wpaiFeeds[k], cd)
+				continue
+			}
 		}
 		a, asked := w.Files[cd.Path]
 		// A document a published page or its fields link to is public on
@@ -325,6 +343,26 @@ func (c *checker) exposed() {
 		c.flag(Flag{ID: "gf-logs:" + idPart(d), Severity: Review, Kind: KindExposed,
 			Message: fmt.Sprintf("Gravity Forms logging is on, or its old logs are left: %d log files (%d KB) that can hold form submissions, %s; turn logging off once debugging is done and delete them",
 				len(fs), size/1024, where),
+			Untrusted: d + ": " + strings.Join(names, ", ")})
+	}
+	// WP All Import's feed copies: one review flag per site, keyed on its
+	// wpallimport/uploads alone, since every run writes a new file in a new
+	// folder and an id over the files would change with each import.
+	for _, d := range slices.Sorted(maps.Keys(wpaiFeeds)) {
+		fs := wpaiFeeds[d]
+		var names []string
+		served := 0
+		var newest int64
+		for _, cd := range fs {
+			names = append(names, strings.TrimPrefix(cd.Path, d+"/"))
+			newest = max(newest, cd.Mtime)
+			if a := w.Files[cd.Path]; a.Served() {
+				served++
+			}
+		}
+		c.flag(Flag{ID: "wpai-feeds:" + idPart(d), Severity: Review, Kind: KindExposed,
+			Message: fmt.Sprintf("%d copies of feeds WP All Import downloaded for its URL imports (newest %s), %d served to anyone with the link: check each URL import reads public data, like a job or product feed",
+				len(fs), day(newest), served),
 			Untrusted: d + ": " + strings.Join(names, ", ")})
 	}
 	for _, t := range slices.Sorted(maps.Keys(blocked)) {
