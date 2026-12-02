@@ -31,6 +31,8 @@ var pluginsOwn = map[string]pluginOwn{
 	"redirection":                {hooks: []string{"redirection_"}},
 	"seoaiwp":                    {hooks: []string{"seoaic_", "seoaiwp_"}},
 	"ns-cloner-site-copier":      {hooks: []string{"ns_cloner"}},
+	"pixelyoursite":              {hooks: []string{"pys_"}},
+	"pixelyoursite-pro":          {hooks: []string{"pys_"}},
 }
 
 // activeFolders are the folders of the plugins active on blog ("" for any
