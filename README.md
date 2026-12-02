@@ -65,7 +65,9 @@ It flags:
   data (`return array(...)` of quoted strings) is only counted, anything else
   is urgent. Wordfence's `wflogs/` data files are judged by their first line
   (`exit` and `__halt_compiler()`, so nothing after it runs); its compiled
-  `wflogs/rules.php` can't be judged and is only counted.
+  `wflogs/rules.php` can't be judged and is only counted. So are Jetpack's
+  firewall files (`jetpack-waf/bootstrap.php` and its `rules/` files) while
+  Jetpack is active; anything else in that folder is compared as usual.
   `vendor/autoload.php` is compared with its per-install class
   suffix masked. Compiled caches, other built `build/` files and WordPress's
   own translation updates can't be compared and are only counted
