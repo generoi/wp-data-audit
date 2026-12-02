@@ -49,6 +49,11 @@ func TestPluginOwnedCron(t *testing.T) {
 	if ids(Check(Input{Facts: Facts{At: now, Site: s}, Prev: prev}).Report)["cron:1:wpseo_indexable_index_batch"] != Review {
 		t.Error("a wpseo_ hook with Yoast inactive went unflagged")
 	}
+	s.ActivePlugins = map[string][]string{"1": {"pixelyoursite/facebook-pixel-master.php"}}
+	s.Cron = map[string][]string{"1": {"pys_purchase_report_refresh"}}
+	if got := ids(Check(Input{Facts: Facts{At: now, Site: s}, Prev: prev}).Report); got["cron:1:pys_purchase_report_refresh"] != "" {
+		t.Errorf("PixelYourSite's own hook flagged: %v", got)
+	}
 }
 
 // A new hook a core function handles (a WordPress update scheduled it) is
