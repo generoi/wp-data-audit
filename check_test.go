@@ -563,6 +563,44 @@ func TestPublicCookies(t *testing.T) {
 	}
 }
 
+func TestPublicTags(t *testing.T) {
+	w := &WebFacts{Base: "https://site.example", Sites: []PublicSite{
+		{Home: "https://site.example", Tags: []string{"G-NEW1234567", "GTM-ABC1234"}},
+		{Home: "https://site.example/sv", Tags: []string{}},
+		{Home: "https://shop.example", Tags: []string{"GTM-SHOP123"}},
+		{Home: "https://plain.example", Tags: []string{}},
+		{Home: "https://unread.example"},
+	}}
+	repo := &Repo{Tags: map[string][]string{
+		"site.example":    {"GTM-ABC1234", "G-OLD1234567"},
+		"site.example/sv": {"GTM-SV12345"},
+		"unread.example":  {"GTM-UNR1234"},
+	}}
+	r := Check(Input{Facts: Facts{At: now, Web: w}, Repo: repo, Policy: Policy{Skip: Skip{Exposed: true}}}).Report
+	var got []string
+	for _, f := range kind(r, KindPublic) {
+		got = append(got, f.ID+" "+f.Untrusted)
+	}
+	want := []string{
+		"tag-missing:site.example/sv:GTM-SV12345 site.example/sv: GTM-SV12345",
+		"tag-missing:site.example:G-OLD1234567 site.example: G-OLD1234567",
+		"tag-new:site.example:G-NEW1234567 site.example: G-NEW1234567",
+		"tags-undeclared:shop.example:" + short("GTM-SHOP123") + " shop.example: GTM-SHOP123",
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("tag flags %q, want %q", got, want)
+	}
+	if !strings.Contains(noteTexts(r), "unread.example: Google tags not checked") {
+		t.Fatalf("notes %s", noteTexts(r))
+	}
+
+	// Without a checkout there's no declaration to judge by.
+	if r := Check(Input{Facts: Facts{At: now, Web: w}, Policy: Policy{Skip: Skip{Exposed: true}}}).Report; len(kind(r, KindPublic)) != 0 {
+		t.Fatalf("flags without a repo %+v", kind(r, KindPublic))
+	}
+}
+
 func TestParseSkip(t *testing.T) {
 	s, err := ParseSkip("files,exposed", "exposed")
 	if err != nil || s.Runs(Exposed) || !s.Runs(Files) || s.Runs(Accounts) {

@@ -393,7 +393,8 @@ type Listing struct {
 
 // PublicSite is one home URL's answers. Users are the REST API's user slugs
 // (empty when it doesn't list them); AuthorSlug is where ?author=1 redirects;
-// Trackers are the trackers its landing page starts before any consent;
+// Trackers are the trackers its landing page starts before any consent; Tags
+// the Google tag IDs it names (GTM-…, G-…), with or without consent;
 // Cookies the cookies a fresh browser holds once the landing page has loaded
 // and nothing was clicked (BrowserErr when the browser couldn't load it).
 type PublicSite struct {
@@ -406,6 +407,7 @@ type PublicSite struct {
 	Headers    []string  `json:"missing_headers,omitempty"`
 	CertExpiry time.Time `json:"cert_expiry,omitzero"`
 	Trackers   []string  `json:"trackers_before_consent,omitempty"`
+	Tags       []string  `json:"tags"` // nil when the landing page wasn't read, [] when it names none
 	Cookies    []Cookie  `json:"cookies_before_consent,omitempty"`
 	BrowserErr string    `json:"browser_err,omitempty"`
 }

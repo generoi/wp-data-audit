@@ -228,8 +228,8 @@ func (p *prober) listed(u string) (bool, string) {
 
 var authorRE = regexp.MustCompile(`/author/([^/?#]+)`)
 
-// site asks one home: the landing page's security headers, certificate and
-// the trackers it starts before consent (with the GTM or Matomo container
+// site asks one home: the landing page's security headers, certificate, the
+// Google tags it names and the trackers it starts before consent (with the GTM or Matomo container
 // they load, read from where a visitor's browser reads it), the REST API's
 // user list, ?author=1, XML-RPC (siteurl's xmlrpc.php, system.listMethods)
 // and the uploads folder's listing.
@@ -309,6 +309,9 @@ func (p *prober) site(home, siteurl string) audit.PublicSite {
 	}
 	s.Listing, _ = p.listed(uploads)
 	s.Trackers = p.trackers(page)
+	if page != nil {
+		s.Tags = tags(page)
+	}
 	// Only a landing page that is this site's, like the trackers.
 	if p.browse != nil && page != nil {
 		cookies, err := p.browse(p.ctx, home+"/")
