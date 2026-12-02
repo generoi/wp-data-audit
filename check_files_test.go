@@ -110,6 +110,40 @@ func TestReleaseAssetShapes(t *testing.T) {
 	}
 }
 
+// Jetpack's firewall files aren't compared while Jetpack is active; another
+// file in its folder still is, and so are its files once Jetpack is gone.
+func TestReleaseJetpackWAF(t *testing.T) {
+	server := map[string]string{
+		"web/app/jetpack-waf/bootstrap.php":             "1",
+		"web/app/jetpack-waf/rules/rules.php":           "2",
+		"web/app/jetpack-waf/rules/allow-ip.php":        "3",
+		"web/app/jetpack-waf/rules/block-ip.php":        "4",
+		"web/app/jetpack-waf/rules/automatic-rules.php": "5",
+		"web/app/jetpack-waf/shell.php":                 "6",
+	}
+	repo := &Repo{Plugins: map[string]bool{}, MuPlugins: map[string]bool{}, Dropins: map[string]bool{}, Revision: "abc123def", Local: map[string]string{}}
+	check := func(site *SiteFacts) Report {
+		return Check(Input{Facts: Facts{At: now, Files: files("abc123", server), Site: site}, Repo: repo}).Report
+	}
+	extras := func(r Report) string {
+		var out []string
+		for _, fl := range kind(r, KindRelease) {
+			out = append(out, fl.Untrusted)
+		}
+		return strings.Join(out, " | ")
+	}
+	r := check(&SiteFacts{ActivePlugins: map[string][]string{"1": {"jetpack/jetpack.php"}}})
+	if got := extras(r); !strings.Contains(got, "jetpack-waf/shell.php") || strings.Contains(got, "bootstrap.php") || strings.Contains(got, "rules/") {
+		t.Errorf("with Jetpack active: %s", got)
+	}
+	if n := noteTexts(r); !strings.Contains(n, "5 PHP file(s) not compared: Jetpack's firewall files") {
+		t.Errorf("notes:\n%s", n)
+	}
+	if got := extras(check(&SiteFacts{ActivePlugins: map[string][]string{"1": {}}})); !strings.Contains(got, "bootstrap.php") {
+		t.Errorf("with Jetpack gone, its files should be flagged: %s", got)
+	}
+}
+
 // The release's PHP files against a composer install of the deployed commit:
 // one flag per package or theme, ignoring translations, unbuilt assets and
 // the host's mu-plugin; nothing compared on a revision mismatch.

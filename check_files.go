@@ -17,6 +17,10 @@ var coreFileLine = regexp.MustCompile(`File (doesn't verify against checksum|sho
 // Kinsta installs its own must-use plugin on every site.
 var hostMuPlugins = map[string]bool{"kinsta-mu-plugins": true, "kinsta-mu-plugins.php": true}
 
+// jetpackWAF are the files Jetpack's firewall writes below the content
+// folder while it's on: its bootstrap and its rule and IP-list files.
+var jetpackWAF = regexp.MustCompile(`^jetpack-waf/(bootstrap|rules/(rules|allow-ip|block-ip|automatic-rules))\.php$`)
+
 // files: PHP under uploads; plugins, mu-plugins and drop-ins the repo
 // doesn't deploy; every other PHP file against a composer install of the
 // deployed commit, or wordpress.org's checksums when there's none.
@@ -213,6 +217,9 @@ func (c *checker) release(f *FileFacts, repo *Repo, paths []string, undeployed m
 			continue
 		case !ok && p == content+"/wflogs/rules.php":
 			skipped["Wordfence's compiled firewall rules (wflogs/rules.php): generated from its downloaded rule set, can't be compared"]++
+			continue
+		case !ok && jetpackWAF.MatchString(strings.TrimPrefix(p, content+"/")) && (c.activeFolders("")["jetpack"] || c.activeFolders("")["jetpack-protect"]):
+			skipped["Jetpack's firewall files (jetpack-waf/): generated from its rule set and IP lists while its firewall is on, can't be compared"]++
 			continue
 		case u == content+"/languages":
 			skipped["translation files WordPress updates itself (languages)"]++
