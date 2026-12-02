@@ -81,6 +81,30 @@ func earlyTrackers(page []byte) []string {
 	return early
 }
 
+// tagIDs are the Google tags a page names, sorted: GTM containers anywhere in
+// it (a consent tool's parked copy and the noscript fallback count, as the
+// tag is still the site's), GA4 measurement IDs only where gtag loads or
+// configures one, since a bare "G-…" can be a product code.
+var tagIDs = []*regexp.Regexp{
+	regexp.MustCompile(`\bGTM-[A-Z0-9]{4,10}\b`),
+	regexp.MustCompile(`[?&]id=(G-[A-Z0-9]{6,12})\b`),
+	regexp.MustCompile(`["']config["']\s*,\s*["'](G-[A-Z0-9]{6,12})["']`),
+}
+
+func tags(page []byte) []string {
+	out := []string{}
+	for _, re := range tagIDs {
+		for _, m := range re.FindAllSubmatch(page, -1) {
+			id := string(m[len(m)-1])
+			if !slices.Contains(out, id) {
+				out = append(out, id)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // trackers are page's early trackers, less those whose own container waits
 // for consent: a GTM container that loads a consent tool, a Matomo container
 // that is cookieless or requires consent. Containers are read from where the

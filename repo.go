@@ -36,7 +36,8 @@ const ContentDir = "web/app"
 //	    "public_uploads": ["models/product-3d", "price-list.pdf"],
 //	    "inactive_plugins": ["library-plugin"],
 //	    "login_countries": {"12": ["PK"]},
-//	    "necessary_cookies": {"pll_language": "Polylang's language choice"}
+//	    "necessary_cookies": {"pll_language": "Polylang's language choice"},
+//	    "tags": {"client.example": ["GTM-ABC1234"]}
 //	}
 //
 // public_roles keys are a site's host or, on a multisite, its blog id.
@@ -47,7 +48,9 @@ const ContentDir = "web/app"
 // from on purpose; necessary_cookies are the strictly necessary cookies the
 // home page sets before consent, by name (or a prefix ending in *), each
 // with why; client_manages_network_sites is true on a multisite whose client
-// creates, renames and staffs its network's sites themselves. A file of its own, not
+// creates, renames and staffs its network's sites themselves; tags are the
+// Google tag IDs each site's home page names, by its home URL without the
+// scheme, [] for a site with none. A file of its own, not
 // composer.json: Composer's lock hash covers `extra`.
 const SettingsFile = "data-audit.json"
 
@@ -76,6 +79,10 @@ type Repo struct {
 	// and staffs the network's sites, so a new site's options, URL moves
 	// within the network's domains and a super admin's roles aren't news.
 	ClientManagesNetworkSites bool
+	// Tags are the Google tag IDs (GTM-…, G-…) each site's home page should
+	// name, by its home URL without the scheme ("client.example/sv"). Nil
+	// when the file declares none.
+	Tags map[string][]string
 	// WPOrgPlugins are the wordpress.org slugs of the plugins it deploys
 	// from wordpress.org (wp-plugin/ or wpackagist-plugin/ packages).
 	WPOrgPlugins []string
@@ -419,6 +426,7 @@ func ReadRepo(dir string) (*Repo, error) {
 		LoginCountries   map[string][]string `json:"login_countries"`
 		NecessaryCookies map[string]string   `json:"necessary_cookies"`
 		NetworkSites     bool                `json:"client_manages_network_sites"`
+		Tags             map[string][]string `json:"tags"`
 	}
 	if err := readJSON(filepath.Join(dir, SettingsFile), &settings); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
@@ -430,6 +438,7 @@ func ReadRepo(dir string) (*Repo, error) {
 	exp.LoginCountries = settings.LoginCountries
 	exp.NecessaryCookies = settings.NecessaryCookies
 	exp.ClientManagesNetworkSites = settings.NetworkSites
+	exp.Tags = settings.Tags
 	var lock struct {
 		Packages    []lockPackage `json:"packages"`
 		PackagesDev []lockPackage `json:"packages-dev"`

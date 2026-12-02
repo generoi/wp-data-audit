@@ -45,6 +45,19 @@ func TestEarlyTrackers(t *testing.T) {
 	}
 }
 
+func TestTags(t *testing.T) {
+	page := gtmLoader + `<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-ABC1234"></iframe></noscript>` +
+		`<script type="text/plain" data-category="statistics" src="https://www.googletagmanager.com/gtag/js?id=G-AB12CD34EF"></script>` +
+		`<script>gtag('config', 'G-ZZ98YY76XX');</script>` +
+		`<p>Product code G-1234567890</p>`
+	if got := tags([]byte(page)); !slices.Equal(got, []string{"G-AB12CD34EF", "G-ZZ98YY76XX", "GTM-ABC1234"}) {
+		t.Errorf("tags %v", got)
+	}
+	if got := tags([]byte("<html></html>")); got == nil || len(got) != 0 {
+		t.Errorf("a page without tags: %#v, want []", got)
+	}
+}
+
 // The browser loads only a landing page that is this site's, and its
 // failure is kept, not fatal.
 func TestProbeBrowses(t *testing.T) {

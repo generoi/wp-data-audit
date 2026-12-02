@@ -2,6 +2,7 @@ package audit
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -46,6 +47,7 @@ func (c *checker) public() {
 			c.flag(Flag{ID: "consent-missing:" + idPart(host) + ":" + t, Severity: Review, Kind: KindPublic,
 				Message: "a tracker starts on the home page before any consent tool or consent default", Untrusted: host + ": " + t})
 		}
+		c.tags(host, s.Tags)
 		if s.BrowserErr != "" {
 			c.problem("%s: cookies before consent not checked: %s", s.Home, s.BrowserErr)
 		}
@@ -60,6 +62,44 @@ func (c *checker) public() {
 			}
 			c.flag(Flag{ID: "cookie:" + idPart(host) + ":" + idPart(k.Domain+"/"+k.Name), Severity: Review, Kind: KindPublic,
 				Message: msg, Untrusted: host + ": " + k.Name + " on " + k.Domain})
+		}
+	}
+}
+
+// tags: the Google tags a home page names, against the repo's tags for it.
+// A declared tag gone is tracking lost (a deploy that dropped the snippet, a
+// consent tool that stopped printing it); one not declared is a changed or
+// added container. A site the repo declares nothing for is flagged once for
+// its tags, so each site gets declared, [] for one without any. Not judged
+// without a checkout, which is where the declaration is.
+func (c *checker) tags(host string, found []string) {
+	if c.in.Repo == nil {
+		return
+	}
+	want, declared := c.in.Repo.Tags[host]
+	if found == nil {
+		if declared {
+			c.problem("%s: Google tags not checked: the home page wasn't read", host)
+		}
+		return
+	}
+	if !declared {
+		if len(found) > 0 {
+			c.flag(Flag{ID: "tags-undeclared:" + idPart(host) + ":" + short(found...), Severity: Review, Kind: KindPublic,
+				Message: "the home page's Google tags aren't in data-audit.json's tags: declare them so a lost one is flagged", Untrusted: host + ": " + strings.Join(found, ", ")})
+		}
+		return
+	}
+	for _, id := range want {
+		if !slices.Contains(found, id) {
+			c.flag(Flag{ID: "tag-missing:" + idPart(host) + ":" + idPart(id), Severity: Review, Kind: KindPublic,
+				Message: "a Google tag data-audit.json's tags lists is gone from the home page: tracking lost?", Untrusted: host + ": " + id})
+		}
+	}
+	for _, id := range found {
+		if !slices.Contains(want, id) {
+			c.flag(Flag{ID: "tag-new:" + idPart(host) + ":" + idPart(id), Severity: Review, Kind: KindPublic,
+				Message: "a Google tag on the home page that data-audit.json's tags don't list: a changed or added container?", Untrusted: host + ": " + id})
 		}
 	}
 }

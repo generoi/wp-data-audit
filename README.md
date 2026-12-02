@@ -111,6 +111,14 @@ It flags:
   later (any domain's) is flagged unless the repo's `necessary_cookies` lists
   it. Tracker cookies (`_ga`, `_fbp`, `_hj`, …) are flagged even when listed.
   Needs Chrome where the audit runs; without it the check is a problem note
+- the Google tags each home page names (`GTM-…` containers anywhere in it,
+  consent tools' parked copies and noscript fallbacks included; `G-…` IDs
+  where gtag loads or configures one) against the repo's `tags`: a declared
+  tag gone (tracking lost: a deploy dropped the snippet, a consent tool
+  stopped printing it) and one not declared (a changed or added container)
+  are flagged for review. A site the repo declares nothing for is flagged
+  once with all its tags, so every site gets declared. Not judged without a
+  checkout; a home page that wasn't read is a problem note
 - personal data kept with no end: Gravity Forms forms with entries over two
   years old and no retention period, and shops with orders over two years old
   that never anonymise completed orders. Only counts and dates are collected
@@ -189,7 +197,9 @@ plugin folders; `login_countries` keys are WordPress user ids (the number in a
 the site), each with the ISO codes that account may log in from, on top of
 the allowed ones. Another account from that country is still flagged.
 `necessary_cookies` maps a cookie name, or a prefix ending in `*`, to why it's
-needed before consent. `client_manages_network_sites` is for a multisite whose
+needed before consent. `tags` maps each site's home URL without the scheme
+(`client.example`, `client.example/sv`) to the Google tag IDs its home page
+names, `[]` for a site with none. `client_manages_network_sites` is for a multisite whose
 client creates, renames and staffs the network's sites themselves: a site the
 last audit didn't have brings no option flags, a `home` or `siteurl` moving
 between domains the network already used and an `admin_email` moving to one of
@@ -205,6 +215,7 @@ privileged account still are:
   "inactive_plugins": ["library-plugin"],
   "login_countries": { "12": ["PK"] },
   "necessary_cookies": { "pll_language": "Polylang's language choice" },
+  "tags": { "client.example": ["GTM-ABC1234"], "client.example/sv": [] },
   "client_manages_network_sites": true
 }
 ```
