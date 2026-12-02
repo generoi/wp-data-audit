@@ -405,6 +405,57 @@ func TestExposedPluginPathsAndGFLogs(t *testing.T) {
 	}
 }
 
+// WP All Import's downloaded feed copies are one review flag per site while
+// the plugin is active, keyed so the next run's new file and folder don't
+// change it; an uploaded import file next to them is still urgent, and so
+// are feed copies once the plugin is gone.
+func TestExposedWPAllImportFeedCopies(t *testing.T) {
+	hash := func(c byte) string { return strings.Repeat(string(c), 32) }
+	f := &FileFacts{Content: "web/app", Data: []DataFile{
+		{Path: "web/app/uploads/wpallimport/uploads/" + hash('a') + "/1794916968.xml", Size: 1, Mtime: 1},
+		{Path: "web/app/uploads/wpallimport/uploads/" + hash('b') + "/1786540307.tmp.csv", Size: 2, Mtime: 2},
+		{Path: "web/app/uploads/wpallimport/files/contacts-import.csv", Size: 3, Mtime: 3},
+		{Path: "web/app/uploads/sites/2/wpallimport/uploads/" + hash('c') + "/1794916968.xml", Size: 4, Mtime: 4},
+	}}
+	web := map[string]Answer{}
+	for _, d := range f.Data {
+		web[d.Path] = Answer{Status: 200, Type: "text/xml"}
+	}
+	site := &SiteFacts{ActivePlugins: map[string][]string{"1": {"wp-all-import-pro/wp-all-import-pro.php"}}}
+	check := func() Report {
+		return Check(Input{Facts: Facts{At: now, Site: site, Files: f, Web: &WebFacts{Base: "https://site.example", Files: web}}, Repo: &Repo{}}).Report
+	}
+	flags := func(r Report) map[string]Severity {
+		out := map[string]Severity{}
+		for _, fl := range kind(r, KindExposed) {
+			out[fl.ID] = fl.Severity
+		}
+		return out
+	}
+	got := flags(check())
+	feeds := "wpai-feeds:" + idPart("web/app/uploads/wpallimport/uploads")
+	if got[feeds] != Review {
+		t.Errorf("main site's feed copies: %q, want review (all: %v)", got[feeds], got)
+	}
+	urgent := 0
+	for id, sev := range got {
+		if id != feeds && sev == Urgent {
+			urgent++
+		}
+	}
+	// contacts-import.csv (uploaded, own name) and site 2's copies (the
+	// plugin isn't active there).
+	if urgent != 2 || len(got) != 3 {
+		t.Errorf("flags %v, want the feed review flag and 2 urgent", got)
+	}
+	// The next run writes a new file in a new folder: the id holds.
+	f.Data = append(f.Data, DataFile{Path: "web/app/uploads/wpallimport/uploads/" + hash('d') + "/1797000000.xml", Size: 5, Mtime: 5})
+	web[f.Data[len(f.Data)-1].Path] = Answer{Status: 200, Type: "text/xml"}
+	if after := flags(check()); after[feeds] != Review || len(after) != 3 {
+		t.Errorf("after the next run: %v", after)
+	}
+}
+
 func TestPersonalNames(t *testing.T) {
 	for name, want := range map[string]bool{
 		"asiakkaat_02_2019.csv": true, "members-2024.xlsx": true, "quotes-export-2025.zip": true,
