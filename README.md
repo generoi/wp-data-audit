@@ -187,7 +187,9 @@ role, while it can do no more than read. The exceptions go in the repo's
 `extra`): a client email domain that isn't the site's, or a role people get
 outside core registration (an SSO paywall), a folder or file under uploads
 that's public on purpose (a product viewer), or a plugin installed but never
-activated on purpose (another plugin loads it as a library), or an account
+activated on purpose (another plugin loads it as a library; `mcp-adapter`
+counts automatically while `gds-mcp` is active, and is flagged again once
+`gds-mcp` is inactive), or an account
 that logs in from a country outside `allowed_countries` on purpose (a
 freelancer abroad), or a strictly necessary cookie the home page sets before
 consent (a language choice). `public_roles` keys are a site's host, or its blog id on a

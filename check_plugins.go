@@ -25,16 +25,26 @@ func (c *checker) plugins() {
 		}
 	}
 	library := 0
+	owned := 0
 	for _, p := range slices.Sorted(slices.Values(s.InstalledPlugins)) {
-		if !active[p] && c.in.Repo != nil && slices.Contains(c.in.Repo.InactivePlugins, p) {
+		if active[p] {
+			continue
+		}
+		switch {
+		case ownedLibrary(active, p):
+			owned++
+		case c.in.Repo != nil && slices.Contains(c.in.Repo.InactivePlugins, p):
 			library++
-		} else if !active[p] {
+		default:
 			c.flag(Flag{ID: "plugin-inactive:" + idPart(p), Severity: Review, Kind: KindPlugin,
 				Message: "plugin installed but active on no site: remove it from composer.json (an inactive plugin's files can still be attacked)", Untrusted: p})
 		}
 	}
 	if library > 0 {
 		c.info("%d inactive plugins the repo's data-audit.json declares inactive on purpose: not flagged", library)
+	}
+	if owned > 0 {
+		c.info("%d inactive plugins booted as libraries by active plugins: not flagged", owned)
 	}
 	perSite := 0
 	if prev := c.in.Prev; prev != nil && prev.Plugins != nil {

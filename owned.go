@@ -3,16 +3,18 @@ package audit
 import (
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
 // pluginOwn is what a plugin adds of its own while it is active, which the
 // checks would otherwise take for tampering: capabilities it gives users
-// (a trailing * is a prefix), the prefixes of its scheduled hooks, and the
-// compiled PHP it writes under uploads (a pattern of the path below uploads).
+// (a trailing * is a prefix), the prefixes of its scheduled hooks, the
+// compiled PHP it writes under uploads (a pattern of the path below uploads),
+// and companion plugins it boots as Composer libraries without activating them.
 type pluginOwn struct {
-	caps, hooks []string
-	uploadsPHP  *regexp.Regexp
+	caps, hooks, libraries []string
+	uploadsPHP             *regexp.Regexp
 }
 
 // wpmlTwig is WPML's Twig template cache: cache/wpml/twig/<ab>/<ab…>.php,
@@ -33,6 +35,7 @@ var pluginsOwn = map[string]pluginOwn{
 	"ns-cloner-site-copier":      {hooks: []string{"ns_cloner"}},
 	"pixelyoursite":              {hooks: []string{"pys_"}},
 	"pixelyoursite-pro":          {hooks: []string{"pys_"}},
+	"gds-mcp":                    {libraries: []string{"mcp-adapter"}},
 }
 
 // activeFolders are the folders of the plugins active on blog ("" for any
@@ -106,6 +109,20 @@ func ownedPHP(active map[string]bool, rest string) string {
 		return folder
 	}
 	return ""
+}
+
+// ownedLibrary reports whether an active plugin boots plugin as a library
+// without activating it. Once that plugin is inactive, plugin is flagged again.
+func ownedLibrary(active map[string]bool, plugin string) bool {
+	for folder, o := range pluginsOwn {
+		if !active[folder] {
+			continue
+		}
+		if slices.Contains(o.libraries, plugin) {
+			return true
+		}
+	}
+	return false
 }
 
 // linkedDoc reports whether rest (below uploads) is a file the site links to

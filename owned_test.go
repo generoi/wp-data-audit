@@ -166,3 +166,25 @@ func TestExposedLinkedDocuments(t *testing.T) {
 		t.Errorf("notes %s", noteTexts(r))
 	}
 }
+
+// A companion plugin booted as a library by an active plugin (gds-mcp boots
+// mcp-adapter) is counted rather than flagged inactive; once the active plugin
+// is deactivated, the companion plugin is flagged inactive again.
+func TestPluginOwnedLibraries(t *testing.T) {
+	s := site0()
+	s.InstalledPlugins = []string{"gds-mcp", "mcp-adapter", "unused"}
+	s.ActivePlugins = map[string][]string{"1": {"gds-mcp/gds-mcp.php"}}
+	r := Check(Input{Facts: Facts{At: now, Site: s}}).Report
+	got := ids(r)
+	if got["plugin-inactive:mcp-adapter"] != "" || got["plugin-inactive:unused"] != Review {
+		t.Fatalf("plugin flags with gds-mcp active: %v", got)
+	}
+	if !strings.Contains(noteTexts(r), "1 inactive plugins booted as libraries by active plugins: not flagged") {
+		t.Errorf("notes %s", noteTexts(r))
+	}
+	s.ActivePlugins = nil
+	got = ids(Check(Input{Facts: Facts{At: now, Site: s}}).Report)
+	if got["plugin-inactive:mcp-adapter"] != Review || got["plugin-inactive:gds-mcp"] != Review {
+		t.Errorf("gds-mcp inactive: expected mcp-adapter and gds-mcp flagged, got %v", got)
+	}
+}
