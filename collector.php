@@ -301,9 +301,10 @@ foreach (defined('WP_PLUGIN_DIR') && is_dir(WP_PLUGIN_DIR) ? (scandir(WP_PLUGIN_
     }
 }
 $wpda['cron'] = [];
-// Scheduled hooks WordPress itself handles: a core function is hooked to
-// them. Plugins aren't loaded here, so a callback found is core's.
-$wpda_core = static function (string $hook): bool {
+// Scheduled hooks handled by WordPress core or host-managed plugins
+// (e.g. Kinsta's auto-prepended /usr/share/kinsta_wp_plugins/). Plugins in
+// wp-content aren't loaded here, so any callback found is core's or the host's.
+$wpda_hook_in = static function (string $hook, array $dirs): bool {
     global $wp_filter;
     if (!isset($wp_filter[$hook])) {
         return false;
@@ -317,7 +318,7 @@ $wpda_core = static function (string $hook): bool {
                 $r = null;
             }
             $file = $r ? str_replace('\\', '/', (string) $r->getFileName()) : '';
-            foreach ([ABSPATH . WPINC . '/', ABSPATH . 'wp-admin/'] as $dir) {
+            foreach ($dirs as $dir) {
                 if ($file !== '' && strpos($file, str_replace('\\', '/', $dir)) === 0) {
                     return true;
                 }
@@ -326,12 +327,19 @@ $wpda_core = static function (string $hook): bool {
     }
     return false;
 };
+$wpda_core = static function (string $hook) use ($wpda_hook_in): bool {
+    return $wpda_hook_in($hook, [ABSPATH . WPINC . '/', ABSPATH . 'wp-admin/']);
+};
+$wpda_host = static function (string $hook) use ($wpda_hook_in): bool {
+    return $wpda_hook_in($hook, ['/usr/share/kinsta_wp_plugins/']);
+};
 $wpda['cron_core'] = [];
+$wpda['cron_host'] = [];
 $wpda['sensitive'] = [];
 if (is_multisite()) {
     $wpda['active_plugins']['network'] = array_map('strval', array_keys((array) get_site_option('active_sitewide_plugins', [])));
 }
-$wpda_each(function (int $blog) use ($wpdb, &$wpda, $wpda_tag, $wpda_core) {
+$wpda_each(function (int $blog) use ($wpdb, &$wpda, $wpda_tag, $wpda_core, $wpda_host) {
     $wpda['active_plugins'][(string) $blog] = array_values(array_map('strval', (array) get_option('active_plugins', [])));
     $hooks = [];
     foreach ((array) (function_exists('_get_cron_array') ? _get_cron_array() : []) as $events) {
@@ -342,6 +350,7 @@ $wpda_each(function (int $blog) use ($wpdb, &$wpda, $wpda_tag, $wpda_core) {
     ksort($hooks);
     $wpda['cron'][(string) $blog] = array_keys($hooks);
     $wpda['cron_core'][(string) $blog] = array_values(array_filter(array_keys($hooks), $wpda_core));
+    $wpda['cron_host'][(string) $blog] = array_values(array_filter(array_keys($hooks), $wpda_host));
     // Theme, upload paths, role definitions, SMTP plugins' settings, and each
     // payment gateway's settings (WooCommerce's gateway order names them).
     $names = ['template', 'stylesheet', 'upload_path', 'upload_url_path', $wpdb->prefix . 'user_roles',
@@ -361,6 +370,7 @@ $wpda_each(function (int $blog) use ($wpdb, &$wpda, $wpda_tag, $wpda_core) {
 $wpda['active_plugins'] = (object) $wpda['active_plugins'];
 $wpda['cron'] = (object) $wpda['cron'];
 $wpda['cron_core'] = (object) $wpda['cron_core'];
+$wpda['cron_host'] = (object) $wpda['cron_host'];
 $wpda['sensitive'] = (object) $wpda['sensitive'];
 $wpda_timed('plugins');
 
