@@ -73,6 +73,24 @@ func TestCoreCron(t *testing.T) {
 	}
 }
 
+// A new hook a host-managed plugin handles (such as Kinsta's auto-prepended
+// /usr/share/kinsta_wp_plugins/patchstack/) is counted; one with the same
+// prefix whose callback isn't in a host-managed path is still flagged.
+func TestHostCron(t *testing.T) {
+	s := site0()
+	s.Cron = map[string][]string{"1": {"patchstack_send_ping", "patchstack_fake_hook"}}
+	s.CronHost = map[string][]string{"1": {"patchstack_send_ping"}}
+	prev := &Baseline{Options: s.Options, Cron: map[string][]string{"1": {}}}
+	r := Check(Input{Facts: Facts{At: now, Site: s}, Prev: prev}).Report
+	got := ids(r)
+	if got["cron:1:patchstack_fake_hook"] != Review || got["cron:1:patchstack_send_ping"] != "" {
+		t.Fatalf("cron flags %v", got)
+	}
+	if !strings.Contains(noteTexts(r), "1 new scheduled hooks are handled by host-managed plugins") {
+		t.Errorf("notes %s", noteTexts(r))
+	}
+}
+
 // WPML's Twig cache under uploads is counted while WPML is active, only in
 // its exact shape; anything else there stays urgent.
 func TestPluginOwnedUploadsPHP(t *testing.T) {

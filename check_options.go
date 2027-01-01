@@ -182,9 +182,10 @@ func (c *checker) sensitive(net *clientNetwork) int {
 // cron: a scheduled hook on a site that the last audit didn't see, flagged
 // until accepted. Backdoors often schedule themselves to come back. A hook
 // with the prefix of a plugin active on that site is the plugin's own (an
-// update adds them), so it's only counted, and so is one a core function
-// handles (a WordPress update adds those) and one the site's own code names
-// (Repo.Mentions: a deploy that adds a plugin or package adds its hooks).
+// update adds them), so it's only counted, and so is one a core function or
+// host-managed plugin handles (a WordPress or host update adds those) and one
+// the site's own code names (Repo.Mentions: a deploy that adds a plugin or
+// package adds its hooks).
 func (c *checker) cron() {
 	prev := c.in.Prev
 	if prev == nil || prev.Cron == nil {
@@ -192,7 +193,7 @@ func (c *checker) cron() {
 	}
 	type hit struct{ blog, hook, id string }
 	var news []hit
-	plugins, core, coded := 0, 0, 0
+	plugins, core, host, coded := 0, 0, 0, 0
 	for _, blog := range slices.Sorted(maps.Keys(c.in.Facts.Site.Cron)) {
 		was, ok := prev.Cron[blog]
 		active := c.activeFolders(blog)
@@ -203,6 +204,10 @@ func (c *checker) cron() {
 			}
 			if slices.Contains(c.in.Facts.Site.CronCore[blog], hook) {
 				core++
+				continue
+			}
+			if slices.Contains(c.in.Facts.Site.CronHost[blog], hook) {
+				host++
 				continue
 			}
 			if ownedHook(active, hook) {
@@ -230,6 +235,9 @@ func (c *checker) cron() {
 	}
 	if core > 0 {
 		c.info("%d new scheduled hooks are handled by WordPress core functions: not flagged", core)
+	}
+	if host > 0 {
+		c.info("%d new scheduled hooks are handled by host-managed plugins: not flagged", host)
 	}
 	if coded > 0 {
 		c.info("%d new scheduled hooks are named in the site's own code (its plugins, packages or theme): not flagged", coded)
