@@ -52,6 +52,7 @@ func (c *checker) options() {
 		c.flag(Flag{ID: id, Severity: Urgent, Kind: KindOption, Message: msg, Untrusted: k + ": " + was + " -> " + now})
 	}
 	managed += c.sensitive(net)
+	managed += c.roles(net)
 	if managed > 0 {
 		c.info("%d option changes on network sites the client manages (a new site's, or a URL moved within the network's domains): not flagged", managed)
 	}
@@ -188,6 +189,9 @@ func (c *checker) sensitive(net *clientNetwork) int {
 		}
 	}
 	for _, k := range keys {
+		if optionName(k) == "user_roles" && c.in.Facts.Site.Roles != nil {
+			continue // diffed structurally in roles()
+		}
 		was, now := prev.Sensitive[k], cur[k]
 		id := "sensitive:" + idPart(k) + ":" + cmp.Or(now, "gone")
 		if was == now && c.p.Pending[id] == "" {
@@ -211,6 +215,138 @@ func (c *checker) sensitive(net *clientNetwork) int {
 		urgent := name == "user_roles" || strings.HasSuffix(name, "_settings") && strings.HasPrefix(name, "woocommerce_")
 		c.flag(Flag{ID: id, Severity: sev(urgent), Kind: KindOption,
 			Message: "sensitive option " + what + " since the last audit (its value isn't collected: look at it in the site)", Untrusted: k})
+	}
+	return managed
+}
+
+// coreAdminCaps are WordPress core privilege-escalation capabilities that
+// must always flag Urgent if newly added to any role.
+var coreAdminCaps = map[string]bool{
+	"manage_options": true, "unfiltered_html": true, "edit_files": true,
+	"edit_plugins": true, "install_plugins": true, "activate_plugins": true, "delete_plugins": true, "update_plugins": true,
+	"edit_themes": true, "install_themes": true, "switch_themes": true, "delete_themes": true, "update_themes": true,
+	"edit_users": true, "create_users": true, "delete_users": true, "promote_users": true, "list_users": true,
+	"update_core": true, "import": true, "export": true,
+	"manage_network": true, "manage_network_users": true, "manage_network_plugins": true,
+	"manage_network_themes": true, "manage_network_options": true, "manage_sites": true,
+	"create_sites": true, "delete_sites": true, "setup_network": true, "upgrade_network": true,
+}
+
+// roles diffs structured wp_user_roles per blog against the last audit:
+// plugin-owned or repo-named non-admin capabilities added during updates are
+// counted as info; new unrecognised roles, core privilege escalations, or any
+// capability added to a public role flag Urgent with the exact role and caps.
+func (c *checker) roles(net *clientNetwork) int {
+	s, prev := c.in.Facts.Site, c.in.Prev
+	if prev == nil || prev.Roles == nil || s.Roles == nil {
+		return 0
+	}
+	managed, pluginRoles, pluginCaps := 0, 0, 0
+	type roleChange struct {
+		blog, role string
+		isNew      bool
+		caps       []string
+	}
+	var pending []roleChange
+	var probe []string
+	for _, blog := range slices.Sorted(maps.Keys(s.Roles)) {
+		wasBlog, hadBlog := prev.Roles[blog]
+		if !hadBlog {
+			if net != nil && !net.blogs[blog] {
+				managed++
+			}
+			continue
+		}
+		active := c.activeFolders(blog)
+		for _, role := range slices.Sorted(maps.Keys(s.Roles[blog])) {
+			nowCaps := s.Roles[blog][role]
+			wasCaps, hadRole := wasBlog[role]
+			if !hadRole {
+				pending = append(pending, roleChange{blog: blog, role: role, isNew: true, caps: nowCaps})
+				probe = append(probe, role)
+				continue
+			}
+			pub := role == "subscriber" || role == "customer"
+			if !pub {
+				for pk := range s.PublicRoleCaps {
+					if pk == role || pk == blog+":"+role {
+						pub = true
+						break
+					}
+				}
+			}
+			var added []string
+			for _, cap := range nowCaps {
+				if slices.Contains(wasCaps, cap) {
+					continue
+				}
+				if !pub && !coreAdminCaps[cap] && ownedCap(active, cap) {
+					pluginCaps++
+					continue
+				}
+				added = append(added, cap)
+				if !pub && !coreAdminCaps[cap] {
+					probe = append(probe, cap)
+				}
+			}
+			if len(added) > 0 {
+				pending = append(pending, roleChange{blog: blog, role: role, isNew: false, caps: added})
+			}
+		}
+	}
+	var ours map[string]bool
+	if c.in.Repo != nil && len(probe) > 0 {
+		ours = c.in.Repo.Mentions(probe)
+	}
+	for _, ch := range pending {
+		if ch.isNew {
+			hasAdmin := slices.ContainsFunc(ch.caps, func(cap string) bool { return coreAdminCaps[cap] })
+			if !hasAdmin && ours[ch.role] {
+				pluginRoles++
+				continue
+			}
+			c.flag(Flag{
+				ID:        "role-added:" + ch.blog + ":" + idPart(ch.role),
+				Severity:  Urgent,
+				Kind:      KindOption,
+				Message:   "new user role added since the last audit",
+				Untrusted: ch.role + " (site " + ch.blog + "): " + strings.Join(ch.caps, ", "),
+			})
+			continue
+		}
+		pub := ch.role == "subscriber" || ch.role == "customer"
+		if !pub {
+			for pk := range s.PublicRoleCaps {
+				if pk == ch.role || pk == ch.blog+":"+ch.role {
+					pub = true
+					break
+				}
+			}
+		}
+		var flagged []string
+		for _, cap := range ch.caps {
+			if !pub && !coreAdminCaps[cap] && ours[cap] {
+				pluginCaps++
+				continue
+			}
+			flagged = append(flagged, cap)
+		}
+		if len(flagged) > 0 {
+			slices.Sort(flagged)
+			c.flag(Flag{
+				ID:        "role-caps:" + ch.blog + ":" + idPart(ch.role) + ":" + short(flagged...),
+				Severity:  Urgent,
+				Kind:      KindOption,
+				Message:   "user role gained capabilities since the last audit",
+				Untrusted: ch.role + " (site " + ch.blog + ") gained: " + strings.Join(flagged, ", "),
+			})
+		}
+	}
+	if pluginRoles > 0 {
+		c.info("%d new user roles defined in the site's own code: not flagged", pluginRoles)
+	}
+	if pluginCaps > 0 {
+		c.info("%d non-admin role capabilities owned by active plugins or named in the site's code: not flagged", pluginCaps)
 	}
 	return managed
 }

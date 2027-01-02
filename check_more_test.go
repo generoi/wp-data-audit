@@ -235,3 +235,38 @@ func TestRepoDrivenPluginChanges(t *testing.T) {
 		t.Errorf("plugin flags = %v, want %v", got, want)
 	}
 }
+
+func TestStructuralUserRolesDiff(t *testing.T) {
+	s := site0()
+	prev := &Baseline{
+		Options:   s.Options,
+		Sensitive: map[string]string{"user_roles": "oldhash"},
+		Roles: map[string]map[string][]string{
+			"1": {
+				"administrator": {"manage_options", "read"},
+				"editor":        {"edit_posts", "read"},
+				"subscriber":    {"read"},
+			},
+		},
+	}
+	s.Sensitive = map[string]string{"user_roles": "newhash"} // skipped because s.Roles is set
+	s.ActivePlugins = map[string][]string{"1": {"sitepress-multilingual-cms/sitepress.php"}}
+	s.Roles = map[string]map[string][]string{
+		"1": {
+			"administrator": {"manage_options", "read", "wpml_manage_translation_management"}, // active plugin's own cap: not flagged
+			"editor":        {"edit_posts", "manage_options", "read"},                         // core admin cap escalation: urgent
+			"subscriber":    {"read", "wpml_manage_translation_management"},                   // public role gaining any cap: urgent
+			"shadow_admin":  {"read", "manage_options"},                                       // unknown new role: urgent
+		},
+	}
+	r := Check(Input{Facts: Facts{At: now, Site: s}, Prev: prev}).Report
+	got := onlyKind(r, KindOption)
+	want := map[string]Severity{
+		"role-caps:1:editor:" + short("manage_options"):                           Urgent,
+		"role-caps:1:subscriber:" + short("wpml_manage_translation_management"):   Urgent,
+		"role-added:1:shadow_admin":                                               Urgent,
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("role flags = %v, want %v", got, want)
+	}
+}

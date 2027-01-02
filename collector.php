@@ -329,6 +329,7 @@ $wpda_core = static function (string $hook): bool {
 };
 $wpda['cron_core'] = [];
 $wpda['sensitive'] = [];
+$wpda['roles'] = [];
 if (is_multisite()) {
     $wpda['active_plugins']['network'] = array_map('strval', array_keys((array) get_site_option('active_sitewide_plugins', [])));
 }
@@ -357,12 +358,21 @@ $wpda_each(function (int $blog) use ($wpdb, &$wpda, $wpda_tag, $wpda_core) {
         $name = $o->option_name === $wpdb->prefix . 'user_roles' ? 'user_roles' : (string) $o->option_name;
         $wpda['sensitive'][$wpda_tag($blog, $name)] = substr(hash('sha256', (string) $o->option_value), 0, 16);
     }
+    $blog_roles = [];
+    foreach ((array) get_option($wpdb->prefix . 'user_roles', []) as $rslug => $rdata) {
+        $caps = array_keys(array_filter((array) ($rdata['capabilities'] ?? [])));
+        sort($caps);
+        $blog_roles[(string) $rslug] = array_values(array_map('strval', $caps));
+    }
+    ksort($blog_roles);
+    $wpda['roles'][(string) $blog] = (object) $blog_roles;
     $wpdb->flush();
 });
 $wpda['active_plugins'] = (object) $wpda['active_plugins'];
 $wpda['cron'] = (object) $wpda['cron'];
 $wpda['cron_core'] = (object) $wpda['cron_core'];
 $wpda['sensitive'] = (object) $wpda['sensitive'];
+$wpda['roles'] = (object) $wpda['roles'];
 $wpda_timed('plugins');
 
 // How long personal data is kept: per Gravity Forms form its entry count,
