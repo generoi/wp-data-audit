@@ -384,6 +384,7 @@ func TestExposedPluginPathsAndGFLogs(t *testing.T) {
 		{Path: "web/app/uploads/sites/2/rank-math/export.csv", Size: 4, Mtime: 4},
 		{Path: "web/app/uploads/gravity_forms/logs/gravityforms_" + tok + ".txt", Size: 2048, Mtime: 5},
 		{Path: "web/app/uploads/gravity_forms/logs/gravityformsmailchimp_" + tok + "_20261116101905.txt", Size: 1024, Mtime: 6},
+		{Path: "web/app/uploads/sites/2/gravity_forms/logs/gravityforms_" + tok + "_2026122640713.txt", Size: 512, Mtime: 6},
 		{Path: "web/app/uploads/sites/3/gravity_forms/logs/gravityforms_" + tok + ".txt", Size: 10, Mtime: 7},
 		{Path: "web/app/uploads/sites/4/gravity_forms/logs/debug.txt", Size: 11, Mtime: 8},
 	}}
@@ -404,6 +405,7 @@ func TestExposedPluginPathsAndGFLogs(t *testing.T) {
 		"web/app/uploads/woo-feed/logs-abc":          Urgent, // a copy outside the feed paths
 		"web/app/uploads/sites/2/rank-math":          Urgent, // export.csv isn't a sitemap cache
 		"web/app/uploads/gravity_forms/logs":         Review,
+		"web/app/uploads/sites/2/gravity_forms/logs": Review, // 13-digit unpadded-hour rotation timestamp
 		"web/app/uploads/sites/3/gravity_forms/logs": Review, // not served: still logging
 		"web/app/uploads/sites/4/gravity_forms/logs": Urgent, // no token: guessable
 	}
@@ -434,7 +436,7 @@ func TestExposedPluginPathsAndGFLogs(t *testing.T) {
 	f.Data = append(f.Data, DataFile{Path: "web/app/uploads/gravity_forms/logs/gravityforms_" + tok + "_20261201000000.txt", Size: 5, Mtime: 51})
 	web[f.Data[len(f.Data)-1].Path] = Answer{Status: 200, Type: "text/plain"}
 	after := ids(Check(Input{Facts: Facts{At: now, Site: site, Files: f, Web: &WebFacts{Base: "https://site.example", Files: web}}, Repo: &Repo{}}).Report)
-	if len(before) != 2 || !maps.Equal(before, after) {
+	if len(before) != 3 || !maps.Equal(before, after) {
 		t.Errorf("gf-logs ids changed as the logs grew: %v -> %v", before, after)
 	}
 }
@@ -662,6 +664,7 @@ func TestReadRepo(t *testing.T) {
 	}
 	write("composer.json", `{"extra":{"installer-paths":{
 		"web/app/mu-plugins/{$name}/":["type:wordpress-muplugin","wp-plugin/moved"],
+		"web/app/plugins/custom-dir/":["vendor/literal-dir"],
 		"web/app/plugins/{$name}/":["type:wordpress-plugin"]},
 		"dropin-paths":{"web/app/":["package:wp-plugin/cache:wp-cache-phase1.php"],"web/app/mu-plugins":["package:vendor/cli:plugin/login-server.php"]},
 		"patches":{"wp-plugin/fixed":{},"roots/wordpress-no-content":{},"acme/patched-fork":{}}}}`)
@@ -672,6 +675,7 @@ func TestReadRepo(t *testing.T) {
 		{"name":"wp-plugin/moved","type":"wordpress-plugin"},
 		{"name":"vendor/mu","type":"wordpress-muplugin"},
 		{"name":"vendor/renamed-package","type":"wordpress-plugin","extra":{"installer-name":"renamed"}},
+		{"name":"vendor/literal-dir","type":"wordpress-plugin"},
 		{"name":"vendor/lib","type":"library","source":{"type":"git","url":"https://github.com/vendor/lib.git","reference":"1111"}},
 		{"name":"acme/fork","type":"wordpress-plugin","source":{"type":"git","url":"git@github.com:acme/fork.git","reference":"fc60653"}},
 		{"name":"acme/patched-fork","type":"wordpress-plugin","source":{"type":"git","url":"https://github.com/acme/patched-fork","reference":"2222"}},
@@ -711,7 +715,7 @@ func TestReadRepo(t *testing.T) {
 			}
 		}
 	}
-	check("plugins", repo.Plugins, "fixed", "zipped", "custom", "renamed", "woocommerce", "fork", "patched-fork", "zip", "dist", "released")
+	check("plugins", repo.Plugins, "fixed", "zipped", "custom", "renamed", "custom-dir", "woocommerce", "fork", "patched-fork", "zip", "dist", "released")
 	if want := map[string]string{"web/app/plugins/zipped": "https://downloads.wordpress.org/plugin/zipped.1.0.zip"}; !maps.Equal(repo.WPOrgZips, want) {
 		t.Errorf("wordpress.org zips %v, want %v", repo.WPOrgZips, want)
 	}
@@ -722,6 +726,7 @@ func TestReadRepo(t *testing.T) {
 	// release asset, or its git source.
 	if want := map[string]Package{
 		"renamed":      {Name: "vendor/renamed-package"},
+		"custom-dir":   {Name: "vendor/literal-dir"},
 		"fork":         {Name: "acme/fork", Repo: "acme/fork", Ref: "fc60653"},
 		"patched-fork": {Name: "acme/patched-fork", Repo: "acme/patched-fork", Ref: "2222", Patched: true},
 		"zip":          {Name: "acme/zip"},

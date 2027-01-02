@@ -459,9 +459,9 @@ func ReadRepo(dir string) (*Repo, error) {
 		if p.Type == "wordpress-plugin" && wporg {
 			exp.WPOrgPlugins = append(exp.WPOrgPlugins, slug)
 		}
-		sub := installDir(p, cj.Extra.InstallerPaths)
+		sub, fixedName := installDir(p, cj.Extra.InstallerPaths)
 		if set := where[sub]; set != nil {
-			name := cmp.Or(p.Extra.InstallerName, base(p.Name))
+			name := cmp.Or(fixedName, p.Extra.InstallerName, base(p.Name))
 			set[name] = true
 			if sub == "plugins" && !wporg {
 				repo, ref, release := onGitHub(p)
@@ -698,28 +698,37 @@ type lockPackage struct {
 // installDir is "plugins" or "mu-plugins" for a package that installs there.
 // A path naming the package wins over one matching its type, as composer
 // projects list single packages to move them out of their type's folder.
-func installDir(p lockPackage, paths map[string][]string) string {
+func installDir(p lockPackage, paths map[string][]string) (string, string) {
 	byType := ""
 	for path, rules := range paths {
 		for _, r := range rules {
 			if r == p.Name {
-				return contentSub(path)
+				return contentSubAndName(path)
 			}
 			if r == "type:"+p.Type && byType == "" {
-				byType = contentSub(path)
+				byType, _ = contentSubAndName(path)
 			}
 		}
 	}
-	return byType
+	return byType, ""
 }
 
 func contentSub(path string) string {
+	sub, _ := contentSubAndName(path)
+	return sub
+}
+
+func contentSubAndName(path string) (string, string) {
 	rest, ok := strings.CutPrefix(path, ContentDir+"/")
 	if !ok {
-		return ""
+		return "", ""
 	}
-	sub, _, _ := strings.Cut(rest, "/")
-	return sub
+	sub, after, _ := strings.Cut(rest, "/")
+	after = strings.Trim(after, "/")
+	if after != "" && !strings.Contains(after, "{") && !strings.Contains(after, "/") {
+		return sub, after
+	}
+	return sub, ""
 }
 
 func base(name string) string {
