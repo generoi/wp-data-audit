@@ -18,8 +18,9 @@ type Baseline struct {
 	// Sensitive options' value hashes, active plugins and cron hooks, per
 	// site. Nil in a baseline from before they were collected: then nothing
 	// is "new" against it.
-	Sensitive        map[string]string   `json:"sensitive"` // not omitempty: an empty one is a baseline, nil isn't
-	Plugins          map[string][]string `json:"plugins"`
+	Sensitive        map[string]string              `json:"sensitive"` // not omitempty: an empty one is a baseline, nil isn't
+	Roles            map[string]map[string][]string `json:"roles,omitempty"`
+	Plugins          map[string][]string            `json:"plugins"`
 	InstalledPlugins []string            `json:"installed_plugins,omitempty"`
 	Cron             map[string][]string `json:"cron"`
 }
@@ -89,7 +90,7 @@ func lastSeen(prev *Baseline, s *SiteFacts) map[int]int64 {
 }
 
 func newBaseline(at time.Time, s *SiteFacts, seen map[int]int64) *Baseline {
-	b := &Baseline{At: at, Home: s.Home, Options: s.Options, Sensitive: s.Sensitive, Plugins: s.ActivePlugins, InstalledPlugins: slices.Sorted(slices.Values(s.InstalledPlugins)), Cron: s.Cron}
+	b := &Baseline{At: at, Home: s.Home, Options: s.Options, Sensitive: s.Sensitive, Roles: s.Roles, Plugins: s.ActivePlugins, InstalledPlugins: slices.Sorted(slices.Values(s.InstalledPlugins)), Cron: s.Cron}
 	for _, u := range s.Users {
 		bu := BaselineUser{ID: u.ID, Roles: slices.Sorted(slices.Values(u.Roles)), Privileged: u.Privileged, LastSeen: seen[u.ID]}
 		for _, p := range u.AppPasswords {
