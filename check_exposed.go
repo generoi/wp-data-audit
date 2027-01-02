@@ -66,7 +66,7 @@ var (
 	// Gravity Forms' debug logs: <add-on>_<random token>[_<rotation time>].txt.
 	// The token keeps them from being guessed, so a served one is for review,
 	// not urgent; one without it is judged like any other file.
-	gfLogRE = regexp.MustCompile(`^(sites/\d+/)?gravity_forms/logs/[a-z0-9_-]+_[0-9a-f]{40}(_\d{14})?\.txt$`)
+	gfLogRE = regexp.MustCompile(`^(sites/\d+/)?gravity_forms/logs/[a-z0-9_-]+_[0-9a-f]{40}(_\d{12,14})?\.txt$`)
 
 	// WP All Import's copies of a URL import's feed: each run downloads it to
 	// wpallimport/uploads/<new random folder>/<unix time>.xml (or .csv, and a

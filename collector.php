@@ -317,7 +317,8 @@ $wpda_core = static function (string $hook): bool {
                 $r = null;
             }
             $file = $r ? str_replace('\\', '/', (string) $r->getFileName()) : '';
-            foreach ([ABSPATH . WPINC . '/', ABSPATH . 'wp-admin/'] as $dir) {
+            // WordPress core and host-injected Kinsta plugins (loaded via kinsta-mu-plugins).
+            foreach ([ABSPATH . WPINC . '/', ABSPATH . 'wp-admin/', '/usr/share/kinsta_wp_plugins/'] as $dir) {
                 if ($file !== '' && strpos($file, str_replace('\\', '/', $dir)) === 0) {
                     return true;
                 }

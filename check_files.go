@@ -224,7 +224,7 @@ func (c *checker) release(f *FileFacts, repo *Repo, paths []string, undeployed m
 		case u == content+"/languages":
 			skipped["translation files WordPress updates itself (languages)"]++
 			continue
-		case !ok && (u == content+"/cache" || strings.Contains(p, "/storage/framework/")):
+		case u == content+"/cache" || strings.Contains(p, "/storage/framework/"):
 			skipped["caches the site compiles itself (cache/, Acorn's storage/framework/)"]++
 			continue
 		case !ok && (strings.Contains(p, "/build/") || strings.Contains(p, "/dist/") && strings.HasSuffix(p, ".asset.php")):
