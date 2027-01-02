@@ -77,8 +77,13 @@ func ownedCap(active map[string]bool, cap string) bool {
 }
 
 // ownedHook reports whether an active plugin schedules hook itself: its
-// prefix is the plugin's. The same hook with the plugin inactive is flagged.
+// prefix is the plugin's, or it is Plugin Update Checker's per-plugin hook
+// (puc_cron_check_updates-<folder>) for an active plugin. The same hook with
+// the plugin inactive is flagged.
 func ownedHook(active map[string]bool, hook string) bool {
+	if slug, ok := strings.CutPrefix(hook, "puc_cron_check_updates-"); ok && active[slug] {
+		return true
+	}
 	for folder, o := range pluginsOwn {
 		if !active[folder] {
 			continue
