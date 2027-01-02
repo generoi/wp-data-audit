@@ -356,7 +356,21 @@ $wpda_each(function (int $blog) use ($wpdb, &$wpda, $wpda_tag, $wpda_core) {
     $in = implode(', ', array_fill(0, count($names), '%s'));
     foreach ($wpdb->get_results($wpdb->prepare("SELECT option_name, option_value FROM {$wpdb->options} WHERE option_name IN ({$in})", $names)) as $o) {
         $name = $o->option_name === $wpdb->prefix . 'user_roles' ? 'user_roles' : (string) $o->option_name;
-        $wpda['sensitive'][$wpda_tag($blog, $name)] = substr(hash('sha256', (string) $o->option_value), 0, 16);
+        $raw = (string) $o->option_value;
+        // Strip non-delivery metadata from wp_mail_smtp so plugin updates that
+        // touch notifications/reports/usage keys don't flag; mailer and transport
+        // credentials still change the hash.
+        if ($name === 'wp_mail_smtp') {
+            $parsed = maybe_unserialize($raw);
+            if (is_array($parsed)) {
+                foreach (['general', 'lite_reports', 'notifications', 'usage_tracking', 'db_version', 'setup_wizard', 'misc', 'control', 'alert_events', 'debug_events'] as $meta) {
+                    unset($parsed[$meta]);
+                }
+                ksort($parsed);
+                $raw = serialize($parsed);
+            }
+        }
+        $wpda['sensitive'][$wpda_tag($blog, $name)] = substr(hash('sha256', $raw), 0, 16);
     }
     $blog_roles = [];
     foreach ((array) get_option($wpdb->prefix . 'user_roles', []) as $rslug => $rdata) {

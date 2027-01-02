@@ -54,6 +54,11 @@ func TestPluginOwnedCron(t *testing.T) {
 	if got := ids(Check(Input{Facts: Facts{At: now, Site: s}, Prev: prev}).Report); got["cron:1:pys_purchase_report_refresh"] != "" {
 		t.Errorf("PixelYourSite's own hook flagged: %v", got)
 	}
+	s.ActivePlugins = map[string][]string{"1": {"vendor-gateway/vendor-gateway.php"}}
+	s.Cron = map[string][]string{"1": {"puc_cron_check_updates-vendor-gateway", "puc_cron_check_updates-unknown-plugin"}}
+	if got := ids(Check(Input{Facts: Facts{At: now, Site: s}, Prev: prev}).Report); got["cron:1:puc_cron_check_updates-vendor-gateway"] != "" || got["cron:1:puc_cron_check_updates-unknown-plugin"] != Review {
+		t.Errorf("PUC hooks: %v", got)
+	}
 }
 
 // A new hook a core function handles (a WordPress update scheduled it) is
