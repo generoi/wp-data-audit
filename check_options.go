@@ -26,7 +26,7 @@ func (c *checker) options() {
 		}
 	}
 	net := c.clientNetwork()
-	managed := 0
+	managed, upgraded, staffEmail := 0, 0, 0
 	for _, k := range keys {
 		was, now := prev.Options[k], cur[k]
 		id := "option:" + idPart(k) + ":" + short(now)
@@ -35,6 +35,14 @@ func (c *checker) options() {
 		}
 		if net.expected(k, was, now) {
 			managed++
+			continue
+		}
+		if httpsUpgrade(k, was, now) {
+			upgraded++
+			continue
+		}
+		if c.staffAdminEmail(k, was, now) {
+			staffEmail++
 			continue
 		}
 		msg := "site option changed since the last audit"
@@ -47,7 +55,35 @@ func (c *checker) options() {
 	if managed > 0 {
 		c.info("%d option changes on network sites the client manages (a new site's, or a URL moved within the network's domains): not flagged", managed)
 	}
+	if upgraded > 0 {
+		c.info("%d site URL options upgraded from http:// to https:// on the same host: not flagged", upgraded)
+	}
+	if staffEmail > 0 {
+		c.info("%d admin_email changes between staff addresses: not flagged", staffEmail)
+	}
 	c.cron()
+}
+
+// httpsUpgrade reports whether key is home or siteurl changing solely from
+// http:// to https:// on the exact same host and path.
+func httpsUpgrade(key, was, now string) bool {
+	switch optionName(key) {
+	case "home", "siteurl":
+		return strings.HasPrefix(was, "http://") && now == "https://"+strings.TrimPrefix(was, "http://")
+	}
+	return false
+}
+
+// staffAdminEmail reports whether key is admin_email moving from one staff
+// domain address to another known staff address (including +tag aliases).
+func (c *checker) staffAdminEmail(key, was, now string) bool {
+	if optionName(key) != "admin_email" || len(c.p.StaffDomains) == 0 {
+		return false
+	}
+	if !domainIn(was, c.p.StaffDomains) || !domainIn(now, c.p.StaffDomains) {
+		return false
+	}
+	return len(c.p.StaffEmails) == 0 || c.staff[staffAddr(now)]
 }
 
 // clientNetwork is what a multisite whose repo sets
