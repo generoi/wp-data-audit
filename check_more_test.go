@@ -177,3 +177,61 @@ func TestAccess(t *testing.T) {
 		t.Errorf("notes: %s", noteTexts(r))
 	}
 }
+
+func TestExpectedOptionChanges(t *testing.T) {
+	prev := &Baseline{Options: map[string]string{
+		"home":          "http://site.example",
+		"siteurl":       "http://site.example/wp",
+		"2:home":        "https://sub.example",
+		"3:home":        "http://old.example",
+		"admin_email":   "a@staff.example",
+		"2:admin_email": "a@staff.example",
+		"3:admin_email": "a@staff.example",
+	}}
+	s := site0()
+	s.Options = map[string]string{
+		"home":          "https://site.example",           // same-host http->https: not flagged
+		"siteurl":       "https://site.example/wp",        // same-host http->https: not flagged
+		"2:home":        "http://sub.example",             // https->http downgrade: urgent
+		"3:home":        "https://other.example",          // host changed: urgent
+		"admin_email":   "dev+site@staff.example",         // staff->known staff (+tag): not flagged
+		"2:admin_email": "unknown@staff.example",          // unknown staff addr: urgent
+		"3:admin_email": "evil@attacker.example",          // external addr: urgent
+	}
+	r := Check(Input{
+		Facts:  Facts{At: now, Site: s},
+		Prev:   prev,
+		Policy: Policy{StaffDomains: []string{"staff.example"}, StaffEmails: []string{"a@staff.example", "dev@staff.example"}},
+	}).Report
+	got := onlyKind(r, KindOption)
+	want := map[string]Severity{
+		"option:2:home:" + short("http://sub.example"):               Urgent,
+		"option:3:home:" + short("https://other.example"):            Urgent,
+		"option:2:admin_email:" + short("unknown@staff.example"):     Urgent,
+		"option:3:admin_email:" + short("evil@attacker.example"):     Urgent,
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("option flags = %v, want %v", got, want)
+	}
+}
+
+func TestRepoDrivenPluginChanges(t *testing.T) {
+	prev := &Baseline{
+		Plugins:          map[string][]string{"1": {"kept/kept.php", "removed/removed.php", "toggled-off/toggled-off.php"}},
+		InstalledPlugins: []string{"kept", "removed", "toggled-off", "already-there"},
+	}
+	s := site0()
+	s.ActivePlugins = map[string][]string{"1": {"kept/kept.php", "newly-added/newly-added.php", "already-there/already-there.php"}}
+	s.InstalledPlugins = []string{"kept", "newly-added", "toggled-off", "already-there"}
+	repo := &Repo{Plugins: map[string]bool{"kept": true, "newly-added": true, "toggled-off": true, "already-there": true}}
+	r := Check(Input{Facts: Facts{At: now, Site: s}, Prev: prev, Repo: repo}).Report
+	got := onlyKind(r, KindPlugin)
+	want := map[string]Severity{
+		"plugin-activated:1:already-there": Review, // already installed, toggled on in admin
+		"plugin-deactivated:1:toggled-off": Review, // still in repo & installed, toggled off in admin
+		"plugin-inactive:toggled-off":      Review, // now inactive on all sites
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("plugin flags = %v, want %v", got, want)
+	}
+}

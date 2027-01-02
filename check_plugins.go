@@ -46,7 +46,7 @@ func (c *checker) plugins() {
 	if owned > 0 {
 		c.info("%d inactive plugins booted as libraries by active plugins: not flagged", owned)
 	}
-	perSite := 0
+	perSite, deployed := 0, 0
 	if prev := c.in.Prev; prev != nil && prev.Plugins != nil {
 		for _, blog := range slices.Sorted(maps.Keys(s.ActivePlugins)) {
 			was, ok := prev.Plugins[blog]
@@ -56,12 +56,23 @@ func (c *checker) plugins() {
 				from, to []string
 			}{{"activated", was, now}, {"deactivated", now, was}} {
 				for _, f := range change.to {
-					id := "plugin-" + change.name + ":" + blog + ":" + idPart(pluginName(f))
+					slug := pluginName(f)
+					id := "plugin-" + change.name + ":" + blog + ":" + idPart(slug)
 					if (!ok || slices.Contains(change.from, f)) && c.p.Pending[id] == "" {
 						continue
 					}
 					if change.name == "deactivated" && slices.Contains(now, f) {
 						continue // pending, but active again
+					}
+					if c.in.Repo != nil {
+						if change.name == "deactivated" && !c.in.Repo.Plugins[slug] && !slices.Contains(s.InstalledPlugins, slug) {
+							deployed++
+							continue
+						}
+						if change.name == "activated" && c.in.Repo.Plugins[slug] && prev.InstalledPlugins != nil && !slices.Contains(prev.InstalledPlugins, slug) {
+							deployed++
+							continue
+						}
 					}
 					if s.Multisite && blog != "network" {
 						perSite++
@@ -75,6 +86,9 @@ func (c *checker) plugins() {
 	}
 	if perSite > 0 {
 		c.info("%d plugins switched on or off on single network sites since the last audit: not flagged", perSite)
+	}
+	if deployed > 0 {
+		c.info("%d plugins added to or removed from the repo since the last audit: not flagged", deployed)
 	}
 	c.wporg()
 }
